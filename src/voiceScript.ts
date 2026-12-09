@@ -336,6 +336,9 @@ export const BUNDLED_VOICE_FILES = new Set<string>([
   'en/vo_ref_ketu_mid.mp3',
   'en/vo_ref_ketu_marks_done.mp3',
   'en/vo_ref_ketu_nila.mp3',
+  'en/vo_op_survey_desk.mp3',
+  'en/vo_op_relief_0.mp3',
+  'en/vo_op_relief_1.mp3',
 ]);
 
 export const TEXT_VOICE_FILE: Record<string, string> = {
@@ -439,6 +442,9 @@ export const TEXT_VOICE_FILE: Record<string, string> = {
   "Listen to that: orchard songs, pottery wheel humming, and scholars arguing over star charts on timber lashed from driftwood. Who needs sunken palaces?": "vo_ref_ketu_mid.mp3",
   "All three of my brass Navigation Marks! With these bearings, Ananta Desha’s sea lanes are charted anew.": "vo_ref_ketu_marks_done.mp3",
   "Nila made it aboard safely! I owe you more than words can say, Ila.": "vo_ref_ketu_nila.mp3",
+  "Brass plumb-line, oiled cedar resin, and tide marks from thirty monsoons ago. Father always said Vetravati’s canals breathe if you listen to their stone arches.": "vo_op_survey_desk.mp3",
+  "Look at this carving... It shows Vetravati’s potter arches already drowned beneath a starless ocean—and the mason’s seal predates our founder’s kingdom by a thousand years.": "vo_op_relief_0.mp3",
+  "Why is the sky growing dim outside? I need to reach the Celestial Dial on the upper eastern terrace!": "vo_op_relief_1.mp3",
 };
 
 export function lookupVoiceFileByText(text: string): string | null {
