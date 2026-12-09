@@ -1,5 +1,6 @@
 node_modules/
 tests/.compiled/
+deploy-web/
 release/
 android/app/src/main/assets/www/
 android/app/build/

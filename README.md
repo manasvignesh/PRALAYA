@@ -16,8 +16,16 @@ PRALAYA is an offline single-player 2D cinematic pixel-art exploration and envir
 npm run typecheck   # Strict TypeScript check against vendor/phaser.d.ts
 npm run build       # Bundles src/main.ts -> dist/bundle.js via esbuild
 npm test            # Runs automated Node unit tests (tests/rules.test.mjs)
+npm run build:web   # Stages clean static web output in deploy-web/ (<25 MiB per file for Cloudflare)
+npm run deploy:cf   # Deploys deploy-web/ via Wrangler (Cloudflare Workers Static Assets)
 npm run pack:win    # Builds release/PRALAYA-Setup-1.0.0.exe (Windows NSIS installer via Electron)
 npm run pack:apk    # Builds release/PRALAYA-v1.0.0.apk (Signed Android APK via Gradle)
+
+### Deploying to Cloudflare Pages (Git Integration)
+- **Framework preset:** `None`
+- **Build command:** `npm run build:web`
+- **Build output directory:** `deploy-web`
+*(Using `deploy-web` excludes `release/*.exe`, `release/*.apk`, `android/`, and `vendor/phaser.d.ts` so every asset complies with Cloudflare's 25 MiB limit.)*
 ```
 
 ## Controls (Default — Fully Remappable in Settings)

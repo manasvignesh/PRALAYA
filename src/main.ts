@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { AudioManager } from './audio';
 import { StudioSplashController } from './branding';
-import { TouchControlsController } from './touchControls';
+import { TouchControlsController, loadTouchModePreference } from './touchControls';
 import { UIController } from './ui';
 import { VoiceManager } from './voiceSystem';
 import {
@@ -39,6 +39,7 @@ async function boot(): Promise<void> {
   let game!: Phaser.Game;
   let vetravatiCreated = false;
   let pendingPreviewRegion: Exclude<RegionId, 'vetravati_opening'> | null = null;
+  let touchControls: TouchControlsController | null = null;
 
   const travelToRegion = (regionId: Exclude<RegionId, 'vetravati_opening'>) => {
     audio.unlock();
@@ -284,6 +285,13 @@ async function boot(): Promise<void> {
       ui.setTitleMenuEntering(true);
       studioSplash.play(true);
     },
+    onTouchModeChange: (mode) => {
+      touchControls?.setModeSetting(mode);
+    },
+    getTouchMode: () => touchControls?.getModeSetting() ?? loadTouchModePreference(),
+    onInteractPromptTap: () => {
+      touchControls?.triggerTapAction('interact');
+    },
     onChooseEnding: (ending: Exclude<EndingType, null>) => {
       currentSave.endingReached = ending;
       if (!currentSave.completedRegions.includes('last_shore')) {
@@ -504,7 +512,7 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', unlockOnce);
 
   // Offline Virtual Touch Controls (Android APK & mobile touchscreens)
-  const touchControls = new TouchControlsController('touch-controls', {
+  touchControls = new TouchControlsController('touch-controls', {
     isGameplayVisible: () => {
       const splash = document.getElementById('studio-splash');
       const title = document.getElementById('title-screen');
@@ -521,9 +529,10 @@ async function boot(): Promise<void> {
       if (titleReveal && !titleReveal.classList.contains('hidden')) return false;
       return true;
     },
-    getBindingCode: (action) => currentSave.settings.keybindings?.[action] || DEFAULT_KEYBINDINGS[action],
+    getBindingCode: (action) =>
+      action === 'sprint' ? 'ShiftLeft' : currentSave.settings.keybindings?.[action] || DEFAULT_KEYBINDINGS[action],
   });
-  const obs = new MutationObserver(() => touchControls.syncVisibility());
+  const obs = new MutationObserver(() => touchControls?.syncVisibility());
   for (const id of [
     'studio-splash',
     'title-screen',

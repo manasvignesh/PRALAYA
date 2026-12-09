@@ -10,6 +10,8 @@
     "build": "node scripts/build.mjs",
     "test": "node scripts/run-tests.mjs",
     "serve": "node scripts/serve.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "deploy:cf": "npm run build:web && npx wrangler deploy",
     "pack:apk": "node scripts/build-apk.mjs",
     "pack:win": "npm run build && npx electron-builder --win nsis --publish never"
   },
@@ -23,8 +25,9 @@
     },
     "files": [
       "index.html",
+      "manifest.webmanifest",
       "dist/**/*",
-      "vendor/**/*",
+      "vendor/phaser.min.js",
       "assets/**/*",
       "electron/**/*",
       "build/icon.*",

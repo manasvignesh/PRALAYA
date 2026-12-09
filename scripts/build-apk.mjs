@@ -10,12 +10,16 @@ const releaseDir = path.join(root, 'release');
 // 1. Rebuild bundle first
 execFileSync(process.execPath, [path.join(root, 'scripts', 'build.mjs')], { cwd: root, stdio: 'inherit' });
 
-// 2. Sync offline web payload cleanly into android/app/src/main/assets/www
+// 2. Sync offline web payload cleanly into android/app/src/main/assets/www (omitting phaser.d.ts)
 fs.rmSync(wwwDir, { recursive: true, force: true });
 fs.mkdirSync(wwwDir, { recursive: true });
 fs.copyFileSync(path.join(root, 'index.html'), path.join(wwwDir, 'index.html'));
+if (fs.existsSync(path.join(root, 'manifest.webmanifest'))) {
+  fs.copyFileSync(path.join(root, 'manifest.webmanifest'), path.join(wwwDir, 'manifest.webmanifest'));
+}
 fs.cpSync(path.join(root, 'dist'), path.join(wwwDir, 'dist'), { recursive: true });
-fs.cpSync(path.join(root, 'vendor'), path.join(wwwDir, 'vendor'), { recursive: true });
+fs.mkdirSync(path.join(wwwDir, 'vendor'), { recursive: true });
+fs.copyFileSync(path.join(root, 'vendor', 'phaser.min.js'), path.join(wwwDir, 'vendor', 'phaser.min.js'));
 fs.cpSync(path.join(root, 'assets'), path.join(wwwDir, 'assets'), { recursive: true });
 
 // 3. Ensure Android mipmap launcher icons exist

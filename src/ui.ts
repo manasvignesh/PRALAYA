@@ -55,6 +55,9 @@ export interface UIHandlers {
   onDeleteSaveSlot: (slotId: 1 | 2 | 3) => Promise<void>;
   onUiSound?: (kind: 'hover' | 'click' | 'open') => void;
   onReplayIntro?: () => void;
+  onTouchModeChange?: (mode: 'auto' | 'on' | 'off') => void;
+  getTouchMode?: () => 'auto' | 'on' | 'off';
+  onInteractPromptTap?: () => void;
   getSave: () => SaveData;
 }
 
@@ -124,6 +127,7 @@ export class UIController {
   private btnChart = document.getElementById('btn-chart')!;
   private btnJournal = document.getElementById('btn-journal')!;
   private btnCraft = document.getElementById('btn-craft')!;
+  private btnFullscreen = document.getElementById('btn-fullscreen');
   private btnMute = document.getElementById('btn-mute')!;
   private btnPause = document.getElementById('btn-pause')!;
   private btnResume = document.getElementById('btn-resume')!;
@@ -153,6 +157,7 @@ export class UIController {
   private optNavAssist = document.getElementById('opt-nav-assist') as HTMLInputElement;
   private optTiming = document.getElementById('opt-timing') as HTMLInputElement;
   private optSprintHold = document.getElementById('opt-sprint-hold') as HTMLInputElement;
+  private optTouchPad = document.getElementById('opt-touch-pad') as HTMLSelectElement | null;
 
   private settings: AccessibilitySettings;
   private toastTimer = 0;
@@ -217,6 +222,21 @@ export class UIController {
     this.btnChart.addEventListener('click', () => this.openWorldChart());
     this.btnJournal.addEventListener('click', () => this.openJournal());
     this.btnCraft.addEventListener('click', () => this.openCraftAndRefuge());
+    if (this.btnFullscreen && typeof document.documentElement.requestFullscreen === 'function' && !/PralayaAndroid/i.test(navigator.userAgent)) {
+      this.btnFullscreen.classList.remove('hidden-ui');
+      this.btnFullscreen.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      });
+    }
+    this.interactPrompt.addEventListener('click', () => {
+      if (!this.interactPrompt.classList.contains('hidden')) {
+        this.handlers.onInteractPromptTap?.();
+      }
+    });
     this.btnSavesClose.addEventListener('click', () => this.savesModal.classList.add('hidden'));
     this.btnChartClose.addEventListener('click', () => this.chartModal.classList.add('hidden'));
     this.btnJournalClose.addEventListener('click', () => this.journalModal.classList.add('hidden'));
@@ -312,6 +332,10 @@ export class UIController {
     this.optNavAssist.addEventListener('change', emitSettings);
     this.optTiming.addEventListener('change', emitSettings);
     this.optSprintHold.addEventListener('change', emitSettings);
+    this.optTouchPad?.addEventListener('change', () => {
+      const val = (this.optTouchPad?.value as 'auto' | 'on' | 'off') || 'auto';
+      this.handlers.onTouchModeChange?.(val);
+    });
 
     // Key capture for remapping + Escape to close active sub-modals
     window.addEventListener('keydown', (ev) => {
@@ -435,6 +459,9 @@ export class UIController {
     this.optNavAssist.checked = this.settings.navigationAssist;
     this.optTiming.checked = this.settings.simplifiedTiming;
     this.optSprintHold.checked = this.settings.holdToSprint;
+    if (this.optTouchPad && this.handlers.getTouchMode) {
+      this.optTouchPad.value = this.handlers.getTouchMode();
+    }
     this.btnMute.textContent = this.settings.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
     this.renderKeybindGrid();
     this.updateTitleControlHint();

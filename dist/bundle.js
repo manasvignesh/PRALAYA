@@ -28,9 +28,9 @@
   ));
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-  // ../../../AppData/Local/Temp/pralaya-build-WKuQpd/phaser-global-shim.cjs
+  // ../../../AppData/Local/Temp/pralaya-build-2r6V0u/phaser-global-shim.cjs
   var require_phaser_global_shim = __commonJS({
-    "../../../AppData/Local/Temp/pralaya-build-WKuQpd/phaser-global-shim.cjs"(exports, module) {
+    "../../../AppData/Local/Temp/pralaya-build-2r6V0u/phaser-global-shim.cjs"(exports, module) {
       module.exports = globalThis.Phaser;
     }
   });
@@ -656,22 +656,55 @@
   };
 
   // src/touchControls.ts
+  var TOUCH_MODE_STORAGE_KEY = "pralaya_touch_controls_mode";
+  function loadTouchModePreference() {
+    try {
+      const val = window.localStorage.getItem(TOUCH_MODE_STORAGE_KEY);
+      if (val === "on" || val === "off" || val === "auto") return val;
+    } catch {
+    }
+    return "auto";
+  }
+  function saveTouchModePreference(mode) {
+    try {
+      window.localStorage.setItem(TOUCH_MODE_STORAGE_KEY, mode);
+    } catch {
+    }
+  }
   var TouchControlsController = class {
     constructor(rootId = "touch-controls", target) {
       this.target = target;
       __publicField(this, "root");
+      __publicField(this, "dpadZone");
       __publicField(this, "activePointers", /* @__PURE__ */ new Map());
       __publicField(this, "refCounts", /* @__PURE__ */ new Map());
-      __publicField(this, "enabled", false);
+      // Continuous thumb-slide D-Pad tracking
+      __publicField(this, "dpadPointerId", null);
+      __publicField(this, "dpadCenter", { x: 0, y: 0 });
+      __publicField(this, "dpadDirCodes", /* @__PURE__ */ new Set());
+      __publicField(this, "dpadButtons", {
+        left: null,
+        right: null,
+        up: null,
+        down: null
+      });
+      // Sprint toggle latch
+      __publicField(this, "sprintLatched", false);
+      __publicField(this, "sprintBtn", null);
+      __publicField(this, "modeSetting", "auto");
+      __publicField(this, "deviceDetectedTouch", false);
       this.root = document.getElementById(rootId);
+      this.dpadZone = document.getElementById("tc-dpad-zone");
       if (!this.root) return;
-      this.detectInitialMode();
+      this.modeSetting = loadTouchModePreference();
+      this.detectInitialDevice();
       this.bindButtonEvents();
+      this.bindContinuousDpad();
       window.addEventListener(
         "touchstart",
         () => {
-          if (!this.enabled) {
-            this.enabled = true;
+          if (!this.deviceDetectedTouch) {
+            this.deviceDetectedTouch = true;
             this.syncVisibility();
           }
         },
@@ -679,20 +712,104 @@
       );
       window.addEventListener("blur", () => this.releaseAll());
     }
-    detectInitialMode() {
+    detectInitialDevice() {
       const isAndroidApp = /PralayaAndroid/i.test(navigator.userAgent);
       const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-      const hasTouch = (navigator.maxTouchPoints ?? 0) > 0 && window.innerWidth <= 1180;
-      this.enabled = isAndroidApp || coarse || hasTouch;
+      const hasTouch = (navigator.maxTouchPoints ?? 0) > 0 && window.innerWidth <= 1280;
+      this.deviceDetectedTouch = isAndroidApp || coarse || hasTouch;
       this.syncVisibility();
+    }
+    getModeSetting() {
+      return this.modeSetting;
+    }
+    setModeSetting(mode) {
+      this.modeSetting = mode;
+      saveTouchModePreference(mode);
+      this.syncVisibility();
+    }
+    isEnabledForDevice() {
+      if (this.modeSetting === "on") return true;
+      if (this.modeSetting === "off") return false;
+      return this.deviceDetectedTouch;
     }
     syncVisibility() {
       if (!this.root) return;
-      const show = this.enabled && this.target.isGameplayVisible();
+      const show = this.isEnabledForDevice() && this.target.isGameplayVisible();
       this.root.classList.toggle("hidden-ui", !show);
       if (!show) {
         this.releaseAll();
       }
+    }
+    triggerTapAction(action) {
+      const code = this.target.getBindingCode(action);
+      this.incrementKey(code);
+      window.setTimeout(() => this.decrementKey(code), 85);
+    }
+    bindContinuousDpad() {
+      if (!this.dpadZone) return;
+      this.dpadButtons.left = this.dpadZone.querySelector('[data-dpad="left"]');
+      this.dpadButtons.right = this.dpadZone.querySelector('[data-dpad="right"]');
+      this.dpadButtons.up = this.dpadZone.querySelector('[data-dpad="up"]');
+      this.dpadButtons.down = this.dpadZone.querySelector('[data-dpad="down"]');
+      const updateFromCoords = (clientX, clientY) => {
+        const dx = clientX - this.dpadCenter.x;
+        const dy = clientY - this.dpadCenter.y;
+        const dead = 12;
+        const wantedDirs = /* @__PURE__ */ new Set();
+        if (dx < -dead) wantedDirs.add("left");
+        else if (dx > dead) wantedDirs.add("right");
+        if (dy < -dead * 1.15) wantedDirs.add("up");
+        else if (dy > dead * 1.15) wantedDirs.add("down");
+        const nextCodes = /* @__PURE__ */ new Set();
+        for (const dir of wantedDirs) {
+          nextCodes.add(this.target.getBindingCode(dir));
+        }
+        for (const oldCode of this.dpadDirCodes) {
+          if (!nextCodes.has(oldCode)) this.decrementKey(oldCode);
+        }
+        for (const newCode of nextCodes) {
+          if (!this.dpadDirCodes.has(newCode)) this.incrementKey(newCode);
+        }
+        this.dpadDirCodes = nextCodes;
+        ["left", "right", "up", "down"].forEach((d) => {
+          this.dpadButtons[d]?.classList.toggle("tc-active", wantedDirs.has(d));
+        });
+      };
+      this.dpadZone.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          this.dpadZone.setPointerCapture(ev.pointerId);
+        } catch {
+        }
+        const rect = this.dpadZone.getBoundingClientRect();
+        this.dpadCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        this.dpadPointerId = ev.pointerId;
+        updateFromCoords(ev.clientX, ev.clientY);
+      });
+      this.dpadZone.addEventListener("pointermove", (ev) => {
+        if (ev.pointerId !== this.dpadPointerId) return;
+        ev.preventDefault();
+        updateFromCoords(ev.clientX, ev.clientY);
+      });
+      const endDpad = (ev) => {
+        if (ev.pointerId !== this.dpadPointerId) return;
+        ev.preventDefault();
+        this.clearDpad();
+      };
+      this.dpadZone.addEventListener("pointerup", endDpad);
+      this.dpadZone.addEventListener("pointercancel", endDpad);
+      this.dpadZone.addEventListener("lostpointercapture", endDpad);
+    }
+    clearDpad() {
+      this.dpadPointerId = null;
+      for (const c of this.dpadDirCodes) {
+        this.decrementKey(c);
+      }
+      this.dpadDirCodes.clear();
+      ["left", "right", "up", "down"].forEach((d) => {
+        this.dpadButtons[d]?.classList.remove("tc-active");
+      });
     }
     bindButtonEvents() {
       if (!this.root) return;
@@ -700,6 +817,18 @@
       for (const btn of buttons) {
         const action = btn.dataset.action;
         if (!action) continue;
+        if (action === "sprint") {
+          this.sprintBtn = btn;
+          btn.addEventListener("pointerdown", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            this.sprintLatched = !this.sprintLatched;
+            btn.classList.toggle("tc-toggled", this.sprintLatched);
+            if (this.sprintLatched) this.incrementKey("ShiftLeft");
+            else this.decrementKey("ShiftLeft");
+          });
+          continue;
+        }
         btn.addEventListener("pointerdown", (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
@@ -708,9 +837,10 @@
           } catch {
           }
           const code = this.target.getBindingCode(action);
-          const prev = this.activePointers.get(ev.pointerId);
-          if (prev) this.releasePointer(ev.pointerId);
-          this.activePointers.set(ev.pointerId, { el: btn, action, code });
+          if (this.activePointers.has(ev.pointerId)) {
+            this.releasePointer(ev.pointerId);
+          }
+          this.activePointers.set(ev.pointerId, { el: btn, code });
           btn.classList.add("tc-active");
           this.incrementKey(code);
         });
@@ -741,8 +871,14 @@
       this.decrementKey(item.code);
     }
     releaseAll() {
+      this.clearDpad();
       for (const pid of Array.from(this.activePointers.keys())) {
         this.releasePointer(pid);
+      }
+      if (this.sprintLatched) {
+        this.sprintLatched = false;
+        this.sprintBtn?.classList.remove("tc-toggled");
+        this.decrementKey("ShiftLeft");
       }
     }
     incrementKey(code) {
@@ -2885,6 +3021,7 @@
       __publicField(this, "btnChart", document.getElementById("btn-chart"));
       __publicField(this, "btnJournal", document.getElementById("btn-journal"));
       __publicField(this, "btnCraft", document.getElementById("btn-craft"));
+      __publicField(this, "btnFullscreen", document.getElementById("btn-fullscreen"));
       __publicField(this, "btnMute", document.getElementById("btn-mute"));
       __publicField(this, "btnPause", document.getElementById("btn-pause"));
       __publicField(this, "btnResume", document.getElementById("btn-resume"));
@@ -2913,6 +3050,7 @@
       __publicField(this, "optNavAssist", document.getElementById("opt-nav-assist"));
       __publicField(this, "optTiming", document.getElementById("opt-timing"));
       __publicField(this, "optSprintHold", document.getElementById("opt-sprint-hold"));
+      __publicField(this, "optTouchPad", document.getElementById("opt-touch-pad"));
       __publicField(this, "settings");
       __publicField(this, "toastTimer", 0);
       __publicField(this, "hudActivityTimer", 5);
@@ -2968,6 +3106,23 @@
       this.btnChart.addEventListener("click", () => this.openWorldChart());
       this.btnJournal.addEventListener("click", () => this.openJournal());
       this.btnCraft.addEventListener("click", () => this.openCraftAndRefuge());
+      if (this.btnFullscreen && typeof document.documentElement.requestFullscreen === "function" && !/PralayaAndroid/i.test(navigator.userAgent)) {
+        this.btnFullscreen.classList.remove("hidden-ui");
+        this.btnFullscreen.addEventListener("click", () => {
+          if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen?.().catch(() => {
+            });
+          } else {
+            document.exitFullscreen?.().catch(() => {
+            });
+          }
+        });
+      }
+      this.interactPrompt.addEventListener("click", () => {
+        if (!this.interactPrompt.classList.contains("hidden")) {
+          this.handlers.onInteractPromptTap?.();
+        }
+      });
       this.btnSavesClose.addEventListener("click", () => this.savesModal.classList.add("hidden"));
       this.btnChartClose.addEventListener("click", () => this.chartModal.classList.add("hidden"));
       this.btnJournalClose.addEventListener("click", () => this.journalModal.classList.add("hidden"));
@@ -3057,6 +3212,10 @@
       this.optNavAssist.addEventListener("change", emitSettings);
       this.optTiming.addEventListener("change", emitSettings);
       this.optSprintHold.addEventListener("change", emitSettings);
+      this.optTouchPad?.addEventListener("change", () => {
+        const val = this.optTouchPad?.value || "auto";
+        this.handlers.onTouchModeChange?.(val);
+      });
       window.addEventListener("keydown", (ev) => {
         if (this.listeningAction) {
           ev.preventDefault();
@@ -3150,6 +3309,9 @@
       this.optNavAssist.checked = this.settings.navigationAssist;
       this.optTiming.checked = this.settings.simplifiedTiming;
       this.optSprintHold.checked = this.settings.holdToSprint;
+      if (this.optTouchPad && this.handlers.getTouchMode) {
+        this.optTouchPad.value = this.handlers.getTouchMode();
+      }
       this.btnMute.textContent = this.settings.muted ? "AUDIO: OFF" : "AUDIO: ON";
       this.renderKeybindGrid();
       this.updateTitleControlHint();
@@ -9730,6 +9892,7 @@
     let game;
     let vetravatiCreated = false;
     let pendingPreviewRegion = null;
+    let touchControls = null;
     const travelToRegion = (regionId) => {
       audio.unlock();
       voice.stop();
@@ -9966,6 +10129,13 @@
         ui.setTitleMenuEntering(true);
         studioSplash.play(true);
       },
+      onTouchModeChange: (mode) => {
+        touchControls?.setModeSetting(mode);
+      },
+      getTouchMode: () => touchControls?.getModeSetting() ?? loadTouchModePreference(),
+      onInteractPromptTap: () => {
+        touchControls?.triggerTapAction("interact");
+      },
       onChooseEnding: (ending) => {
         currentSave.endingReached = ending;
         if (!currentSave.completedRegions.includes("last_shore")) {
@@ -10171,7 +10341,7 @@
     };
     window.addEventListener("pointerdown", unlockOnce);
     window.addEventListener("keydown", unlockOnce);
-    const touchControls = new TouchControlsController("touch-controls", {
+    touchControls = new TouchControlsController("touch-controls", {
       isGameplayVisible: () => {
         const splash = document.getElementById("studio-splash");
         const title = document.getElementById("title-screen");
@@ -10188,9 +10358,9 @@
         if (titleReveal && !titleReveal.classList.contains("hidden")) return false;
         return true;
       },
-      getBindingCode: (action) => currentSave.settings.keybindings?.[action] || DEFAULT_KEYBINDINGS[action]
+      getBindingCode: (action) => action === "sprint" ? "ShiftLeft" : currentSave.settings.keybindings?.[action] || DEFAULT_KEYBINDINGS[action]
     });
-    const obs = new MutationObserver(() => touchControls.syncVisibility());
+    const obs = new MutationObserver(() => touchControls?.syncVisibility());
     for (const id of [
       "studio-splash",
       "title-screen",

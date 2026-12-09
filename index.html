@@ -3,7 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#080a08">
   <meta name="pillowfort:mobile-ready">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="assets/brand/app_icon.png">
+  <link rel="apple-touch-icon" href="assets/brand/app_icon.png">
   <title>PRALAYA — The World That Ended</title>
   <script>
     if (window.parent !== window && location.protocol.startsWith('http')) {
@@ -775,20 +782,25 @@
     #hud-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; padding-bottom: 4px; }
 
     #interact-prompt {
+      pointer-events: auto;
+      cursor: pointer;
+      touch-action: manipulation;
       font-family: 'Silkscreen', monospace;
       font-size: 10px;
       color: var(--cream);
-      background: rgba(22, 14, 12, 0.9);
+      background: rgba(22, 14, 12, 0.92);
       border: 1px solid var(--copper);
-      padding: 6px 14px;
+      padding: 7px 15px;
       letter-spacing: 0.05em;
       text-shadow: 0 1px 2px #000;
       text-align: center;
       max-width: 92vw;
+      transition: transform 0.1s ease, background 0.15s ease;
     }
+    #interact-prompt:active { transform: scale(0.97); background: rgba(54, 32, 24, 0.96); }
 
     #interact-prompt.high-contrast { background: #080808; border: 2px solid #ffd27a; color: #ffffff; }
-    #interact-prompt.hidden { opacity: 0; visibility: hidden; }
+    #interact-prompt.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
 
     #dialogue-box {
       pointer-events: auto;
@@ -1201,26 +1213,44 @@
       display: flex;
       justify-content: space-between;
       align-items: flex-end;
-      padding: calc(14px + var(--safe-bottom)) calc(18px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(18px + var(--safe-left));
+      padding: calc(10px + var(--safe-bottom)) calc(14px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(14px + var(--safe-left));
     }
     .tc-cluster {
       display: flex;
+      flex-direction: column;
       align-items: flex-end;
-      gap: 10px;
+      gap: 6px;
       pointer-events: none;
     }
+    .tc-cluster-left { align-items: flex-start; }
     .tc-dpad {
+      pointer-events: auto;
+      touch-action: none;
       display: grid;
-      grid-template-columns: repeat(3, 48px);
-      grid-template-rows: repeat(2, 46px);
+      grid-template-columns: repeat(3, 46px);
+      grid-template-rows: repeat(3, 42px);
+      gap: 4px;
+      padding: 6px;
+      border-radius: 16px;
+      background: rgba(12, 10, 11, 0.34);
+      border: 1px solid rgba(216, 155, 92, 0.22);
+    }
+    .tc-dpad-center {
+      border-radius: 50%;
+      border: 1px dashed rgba(216, 155, 92, 0.25);
+      background: rgba(216, 155, 92, 0.06);
+      pointer-events: none;
+    }
+    .tc-micro-row {
+      display: flex;
       gap: 6px;
       pointer-events: none;
     }
     .tc-actions {
       display: grid;
-      grid-template-columns: repeat(3, 52px);
-      grid-template-rows: repeat(2, 48px);
-      gap: 8px;
+      grid-template-columns: repeat(4, 48px);
+      grid-template-rows: repeat(2, 46px);
+      gap: 6px;
       pointer-events: none;
     }
     .tc-btn {
@@ -1229,12 +1259,12 @@
       user-select: none;
       -webkit-user-select: none;
       border-radius: 10px;
-      border: 1px solid rgba(216, 155, 92, 0.56);
-      background: rgba(18, 13, 12, 0.62);
+      border: 1px solid rgba(216, 155, 92, 0.54);
+      background: rgba(18, 13, 12, 0.66);
       color: var(--cream);
       font-family: 'Silkscreen', monospace;
-      font-size: 9.5px;
-      letter-spacing: 0.04em;
+      font-size: 9px;
+      letter-spacing: 0.03em;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -1244,18 +1274,46 @@
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
       transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
     }
+    .tc-btn.tc-micro {
+      min-width: 48px;
+      height: 28px;
+      padding: 0 8px;
+      font-size: 8px;
+      border-radius: 7px;
+    }
     .tc-btn.tc-primary {
-      background: rgba(146, 62, 34, 0.72);
-      border-color: rgba(239, 194, 132, 0.78);
+      background: rgba(146, 62, 34, 0.78);
+      border-color: rgba(239, 194, 132, 0.82);
     }
     .tc-btn.tc-res {
-      border-color: rgba(79, 168, 168, 0.78);
+      border-color: rgba(79, 168, 168, 0.8);
       color: #a6f2f5;
     }
-    .tc-btn.tc-active {
+    .tc-btn.tc-active, .tc-btn.tc-toggled {
       transform: scale(0.92);
-      background: rgba(216, 155, 92, 0.48);
+      background: rgba(216, 155, 92, 0.54);
       border-color: #ffe2ab;
+      color: #fff6e4;
+    }
+    .tc-btn.tc-toggled { transform: none; }
+
+    @media (max-height: 450px), (max-width: 540px) {
+      .tc-dpad {
+        grid-template-columns: repeat(3, 38px);
+        grid-template-rows: repeat(3, 36px);
+        gap: 3px;
+        padding: 4px;
+      }
+      .tc-actions {
+        grid-template-columns: repeat(4, 42px);
+        grid-template-rows: repeat(2, 40px);
+        gap: 5px;
+      }
+      .tc-btn { font-size: 8px; border-radius: 8px; }
+      .tc-btn.tc-micro { min-width: 42px; height: 24px; font-size: 7.5px; }
+      .hud-location { font-size: 11.5px; padding: 2px 7px; }
+      .hud-objective { font-size: 10.5px; padding: 2px 7px; }
+      .meter-wrap { width: 136px; padding: 2px 6px; }
     }
   </style>
 </head>
@@ -1297,6 +1355,7 @@
         <button class="hud-icon-btn hidden-ui" id="btn-chart" type="button">CHART [M]</button>
         <button class="hud-icon-btn hidden-ui" id="btn-journal" type="button">JOURNAL [N]</button>
         <button class="hud-icon-btn hidden-ui" id="btn-craft" type="button">GEAR [I]</button>
+        <button class="hud-icon-btn hidden-ui" id="btn-fullscreen" type="button" title="Toggle Fullscreen">FULL</button>
         <button class="hud-icon-btn" id="btn-mute" type="button">AUDIO: ON</button>
         <button class="hud-icon-btn" id="btn-pause" type="button">PAUSE</button>
       </div>
@@ -1331,24 +1390,33 @@
 
   <!-- Built-in Offline Touch Controls Overlay (Shown on Mobile / Android APK during gameplay) -->
   <div id="touch-controls" class="hidden-ui" aria-label="Touch Controls">
-    <div class="tc-cluster">
-      <div class="tc-dpad">
+    <div class="tc-cluster tc-cluster-left">
+      <div class="tc-dpad" id="tc-dpad-zone">
         <div></div>
-        <button class="tc-btn" type="button" data-action="up" aria-label="Up">▲</button>
+        <div class="tc-btn" data-dpad="up" aria-label="Up">▲</div>
         <div></div>
-        <button class="tc-btn" type="button" data-action="left" aria-label="Left">◀</button>
-        <button class="tc-btn" type="button" data-action="down" aria-label="Down">▼</button>
-        <button class="tc-btn" type="button" data-action="right" aria-label="Right">▶</button>
+        <div class="tc-btn" data-dpad="left" aria-label="Left">◀</div>
+        <div class="tc-dpad-center"></div>
+        <div class="tc-btn" data-dpad="right" aria-label="Right">▶</div>
+        <div></div>
+        <div class="tc-btn" data-dpad="down" aria-label="Down / Anchor">▼</div>
+        <div></div>
       </div>
     </div>
     <div class="tc-cluster">
+      <div class="tc-micro-row">
+        <button class="tc-btn tc-micro" type="button" data-action="sprint" aria-label="Toggle Sprint / Fast Sail">RUN</button>
+        <button class="tc-btn tc-micro tc-res" type="button" data-action="preview" aria-label="Preview Resonance">PEEK</button>
+        <button class="tc-btn tc-micro" type="button" data-action="reset" aria-label="Reset Puzzle / Patch Hull">FIX</button>
+      </div>
       <div class="tc-actions">
         <button class="tc-btn tc-res" type="button" data-action="resonance" aria-label="Resonance">RES</button>
         <button class="tc-btn" type="button" data-action="flare" aria-label="Lantern Flare">FLARE</button>
+        <button class="tc-btn" type="button" data-action="dodge" aria-label="Dodge / Parry">DODGE</button>
         <button class="tc-btn" type="button" data-action="interact" aria-label="Use / Interact">USE</button>
-        <button class="tc-btn" type="button" data-action="dodge" aria-label="Dodge">DODGE</button>
+        <button class="tc-btn" type="button" data-action="spearHeavy" aria-label="Heavy Strike">HEAVY</button>
         <button class="tc-btn" type="button" data-action="spearLight" aria-label="Spear Strike">SPEAR</button>
-        <button class="tc-btn tc-primary" type="button" data-action="jump" aria-label="Jump">JUMP</button>
+        <button class="tc-btn tc-primary" style="grid-column: span 2;" type="button" data-action="jump" aria-label="Jump">JUMP</button>
       </div>
     </div>
   </div>
@@ -1464,6 +1532,14 @@
         <div class="setting-row">
           <label for="opt-sprint-hold">Hold Shift to Sprint (Uncheck = Toggle)</label>
           <input id="opt-sprint-hold" type="checkbox" checked>
+        </div>
+        <div class="setting-row">
+          <label for="opt-touch-pad">On-Screen Touch Controls</label>
+          <select id="opt-touch-pad">
+            <option value="auto" selected>Auto (Mobile / Touch)</option>
+            <option value="on">Always Show</option>
+            <option value="off">Off (Keyboard / Controller)</option>
+          </select>
         </div>
 
         <div class="section-hdr" style="display:flex;justify-content:space-between;align-items:center;">
