@@ -21,7 +21,10 @@ for (const mod of [
   'voiceScript',
   'cinematics',
   'branding',
+  'engine3d/resonanceSystem',
+  'engine3d/worldChapters',
 ]) {
+  const flatName = mod.replace('/', '_');
   execFileSync(
     cmd,
     [
@@ -30,7 +33,7 @@ for (const mod of [
       '--bundle',
       '--format=esm',
       '--target=es2022',
-      `--outfile=tests/.compiled/${mod}.mjs`,
+      `--outfile=tests/.compiled/${flatName}.mjs`,
     ],
     { cwd: root, stdio: 'inherit', shell: isWin }
   );

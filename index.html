@@ -24,7 +24,6 @@
       document.head.appendChild(s2);
     }
   </script>
-  <script src="vendor/phaser.min.js"></script>
   <style>
     @font-face {
       font-family: 'Spectral';
@@ -1374,7 +1373,7 @@
       </div>
       <div id="interact-prompt" class="hidden">[E] Interact</div>
       <div id="ambient-caption" class="hidden"><span class="amb-speaker" id="amb-speaker"></span><span id="amb-text"></span></div>
-      <div id="action-strip" class="action-strip hidden">L-CLICK / J: SPEAR • R-CLICK / L: DODGE • F: FLARE • Q: RESONANCE • V: PREVIEW</div>
+      <div id="action-strip" class="action-strip hidden">W/A/S/D: MOVE • L-CLICK / J: SPEAR • R-CLICK / L: DODGE • F: FLARE • Q: RESONANCE • B: BIND MEMORY • V: PREVIEW</div>
       <div id="dialogue-box" class="hidden">
         <div class="dialogue-speaker" id="dialogue-speaker">Devaki</div>
         <div class="dialogue-text" id="dialogue-text"></div>
@@ -1406,6 +1405,7 @@
     <div class="tc-cluster">
       <div class="tc-micro-row">
         <button class="tc-btn tc-micro" type="button" data-action="sprint" aria-label="Toggle Sprint / Fast Sail">RUN</button>
+        <button class="tc-btn tc-micro tc-res" type="button" data-action="bind" aria-label="Bind Memory">BIND</button>
         <button class="tc-btn tc-micro tc-res" type="button" data-action="preview" aria-label="Preview Resonance">PEEK</button>
         <button class="tc-btn tc-micro" type="button" data-action="reset" aria-label="Reset Puzzle / Patch Hull">FIX</button>
       </div>
@@ -1633,7 +1633,7 @@
         <div class="journal-entry">
           <div class="journal-entry-title">Technology &amp; Asset Attribution</div>
           <div class="journal-entry-body">
-            Built with Phaser 4.2.1 (MIT License), TypeScript, esbuild, and Silkscreen &amp; Spectral open-source fonts (SIL Open Font License). Full license and provenance details are maintained in <code>LICENSES.txt</code> and <code>ASSET_MANIFEST.md</code>.
+            Built with Three.js r187 (MIT License), TypeScript, esbuild, and Silkscreen &amp; Spectral open-source fonts (SIL Open Font License). Full license and provenance details are maintained in <code>LICENSES.txt</code> and <code>ASSET_MANIFEST.md</code>.
           </div>
         </div>
       </div>

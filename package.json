@@ -2,7 +2,7 @@
   "name": "pralaya-the-world-that-ended",
   "version": "1.0.0",
   "private": true,
-  "description": "PRALAYA — The World That Ended: 2D pixel-art action-adventure inspired by the vision of Sage Markandeya.",
+  "description": "PRALAYA — The World That Ended: 3D stylized mythological action-adventure inspired by the vision of Sage Markandeya.",
   "author": "Grove Games",
   "main": "electron/main.cjs",
   "scripts": {
@@ -27,7 +27,6 @@
       "index.html",
       "manifest.webmanifest",
       "dist/**/*",
-      "vendor/phaser.min.js",
       "assets/**/*",
       "electron/**/*",
       "build/icon.*",
@@ -62,5 +61,9 @@
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@types/three": "0.187.0",
+    "three": "0.187.0"
   }
 }

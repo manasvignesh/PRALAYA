@@ -57,6 +57,7 @@ export type ActionKeyId =
   | 'crouch'
   | 'interact'
   | 'resonance'
+  | 'bind'
   | 'preview'
   | 'spearLight'
   | 'spearHeavy'

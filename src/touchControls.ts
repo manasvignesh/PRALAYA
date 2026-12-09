@@ -20,6 +20,7 @@ export type TouchActionId =
   | 'dodge'
   | 'flare'
   | 'resonance'
+  | 'bind'
   | 'preview'
   | 'reset'
   | 'sprint';

@@ -10,6 +10,7 @@ export interface PolledInput {
   crouchHeld: boolean;
   interactJust: boolean;
   resonanceJust: boolean;
+  bindJust: boolean;
   previewHeld: boolean;
   lightJust: boolean;
   heavyJust: boolean;
@@ -114,15 +115,13 @@ export class InputTracker {
     this.prevShiftDown = shiftDown;
     let sprint = settings.holdToSprint ? shiftDown : this.sprintToggled;
 
-    let jumpHeld = this.isActionDown(settings, 'jump', 'ArrowUp');
+    let jumpHeld = this.isActionDown(settings, 'jump');
     let jumpJust = this.isActionJust(settings, 'jump');
-    if (this.isActionJust(settings, 'up', 'ArrowUp')) {
-      jumpJust = true;
-    }
 
-    let crouchHeld = this.isActionDown(settings, 'crouch', 'ArrowDown', 'KeyS');
+    let crouchHeld = this.isActionDown(settings, 'crouch');
     let interactJust = this.isActionJust(settings, 'interact');
     let resonanceJust = this.isActionJust(settings, 'resonance');
+    let bindJust = this.isActionJust(settings, 'bind');
     let previewHeld = this.isActionDown(settings, 'preview', 'Tab');
     let lightJust = this.isActionJust(settings, 'spearLight');
     let heavyJust = this.isActionJust(settings, 'spearHeavy');
@@ -192,6 +191,7 @@ export class InputTracker {
       crouchHeld,
       interactJust,
       resonanceJust,
+      bindJust,
       previewHeld,
       lightJust,
       heavyJust,

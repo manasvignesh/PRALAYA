@@ -418,7 +418,7 @@ export class UIController {
     }
     const k = this.settings.keybindings;
     this.titleControlsHint.textContent =
-      `${formatKeyCode(k.left)}/${formatKeyCode(k.right)} Move · ${formatKeyCode(k.jump)} Jump · ${formatKeyCode(k.interact)} Interact · L-Click/${formatKeyCode(k.spearLight)} Spear · R-Click/${formatKeyCode(k.dodge)} Dodge · ${formatKeyCode(k.flare)} Flare · ${formatKeyCode(k.resonance)} Resonance · ${formatKeyCode(k.chart)} Chart`;
+      `${formatKeyCode(k.up)}/${formatKeyCode(k.left)}/${formatKeyCode(k.down)}/${formatKeyCode(k.right)} Move · ${formatKeyCode(k.jump)} Jump · ${formatKeyCode(k.interact)} Interact · L-Click/${formatKeyCode(k.spearLight)} Spear · ${formatKeyCode(k.resonance)} Resonance · ${formatKeyCode(k.bind)} Bind Memory · ${formatKeyCode(k.chart)} Chart`;
   }
 
   public isSubModalOpen(): boolean {

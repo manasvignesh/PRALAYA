@@ -1,9 +1,12 @@
-import Phaser from 'phaser';
 import { AudioManager } from './audio';
 import { StudioSplashController } from './branding';
-import { TouchControlsController, loadTouchModePreference } from './touchControls';
-import { UIController } from './ui';
-import { VoiceManager } from './voiceSystem';
+import { Pralaya3DGame } from './engine3d/Pralaya3DGame';
+import {
+  createDefaultSave,
+  DEFAULT_KEYBINDINGS,
+  hasProgressInSave,
+} from './gameRules';
+import { InputTracker } from './input';
 import {
   DEFAULT_SAVE,
   deleteSaveSlot,
@@ -15,12 +18,11 @@ import {
   setActiveSlotId,
   setTouchGamepadMode,
 } from './platform';
-import { canAffordCost, createDefaultSave, DEFAULT_KEYBINDINGS, getBestWeaponTier, hasProgressInSave } from './gameRules';
-import { VetravatiScene } from './scenes/VetravatiScene';
-import { RegionScene } from './scenes/RegionScene';
-import { OceanVoyageScene } from './scenes/OceanVoyageScene';
-import type { AccessibilitySettings, EndingType, RegionId, SaveData } from './types';
 import type { CraftRecipe } from './regionsData';
+import { TouchControlsController, loadTouchModePreference } from './touchControls';
+import type { AccessibilitySettings, EndingType, RegionId, SaveData } from './types';
+import { UIController } from './ui';
+import { VoiceManager } from './voiceSystem';
 
 async function boot(): Promise<void> {
   if (document.fonts?.ready) {
@@ -32,156 +34,57 @@ async function boot(): Promise<void> {
   const voice = new VoiceManager(currentSave.settings, {
     onMusicDuck: (ducked) => audio.setDialogueDucking(ducked),
   });
-  const vetravatiScene = new VetravatiScene();
-  const regionScene = new RegionScene();
-  const oceanVoyageScene = new OceanVoyageScene();
-  let activeSceneKey: 'VetravatiScene' | 'RegionScene' | 'OceanVoyageScene' = 'VetravatiScene';
-  let game!: Phaser.Game;
-  let vetravatiCreated = false;
-  let pendingPreviewRegion: Exclude<RegionId, 'vetravati_opening'> | null = null;
+  const input = new InputTracker();
   let touchControls: TouchControlsController | null = null;
-
-  const travelToRegion = (regionId: Exclude<RegionId, 'vetravati_opening'>) => {
-    audio.unlock();
-    voice.stop();
-    audio.setStormIntensity(0);
-    currentSave.currentRegion = regionId;
-    if (!currentSave.unlockedRegions.includes(regionId)) {
-      currentSave.unlockedRegions.push(regionId);
-    }
-    persistSaveData(currentSave);
-    activeSceneKey = 'RegionScene';
-    ui.showTitleScreen(false);
-    ui.showInteractPrompt(null);
-    regionScene.setTargetRegion(regionId);
-    if (game.scene.isActive('VetravatiScene')) game.scene.stop('VetravatiScene');
-    if (game.scene.isActive('OceanVoyageScene')) game.scene.stop('OceanVoyageScene');
-    if (game.scene.isActive('RegionScene')) {
-      regionScene.scene.restart({ regionId });
-    } else {
-      game.scene.start('RegionScene', { regionId });
-    }
-  };
-
-  const sailToRegion = (regionId: Exclude<RegionId, 'vetravati_opening'>) => {
-    audio.unlock();
-    voice.stop();
-    activeSceneKey = 'OceanVoyageScene';
-    ui.showTitleScreen(false);
-    ui.showInteractPrompt(null);
-    oceanVoyageScene.setDestination(regionId);
-    if (game.scene.isActive('VetravatiScene')) game.scene.stop('VetravatiScene');
-    if (game.scene.isActive('RegionScene')) game.scene.stop('RegionScene');
-    if (game.scene.isActive('OceanVoyageScene')) {
-      oceanVoyageScene.scene.restart({ regionId });
-    } else {
-      game.scene.start('OceanVoyageScene', { regionId });
-    }
-  };
-
-  const launchCurrentSave = () => {
-    audio.unlock();
-    if (currentSave.currentRegion && currentSave.currentRegion !== 'vetravati_opening') {
-      travelToRegion(currentSave.currentRegion);
-    } else {
-      activeSceneKey = 'VetravatiScene';
-      ui.setRegionMode(false);
-      if (game.scene.isActive('RegionScene')) game.scene.stop('RegionScene');
-      if (!game.scene.isActive('VetravatiScene')) game.scene.start('VetravatiScene');
-      vetravatiScene.continueSavedGame(currentSave);
-    }
-  };
+  let game3d!: Pralaya3DGame;
 
   const ui = new UIController(currentSave.settings, {
     getSave: () => currentSave,
     onStartNew: () => {
       audio.unlock();
-      const preservedSettings = { ...currentSave.settings, keybindings: { ...currentSave.settings.keybindings } };
+      const preserved = { ...currentSave.settings, keybindings: { ...currentSave.settings.keybindings } };
       currentSave = createDefaultSave(currentSave.slotId);
-      currentSave.settings = preservedSettings;
-      vetravatiScene.configure({
-        audio,
-        ui,
-        voice,
-        save: currentSave,
-          onSaveProgress: (updated) => {
-          currentSave = { ...currentSave, ...updated };
-          ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
-          persistSaveData(currentSave);
-        },
-        onScreenChange: (screen) => {
-          if (window.game) window.game.state.screen = screen;
-        },
-      });
-      activeSceneKey = 'VetravatiScene';
-      ui.setRegionMode(false);
-      if (game.scene.isActive('RegionScene')) {
-        game.scene.stop('RegionScene');
-      }
-      if (!game.scene.isActive('VetravatiScene')) {
-        game.scene.start('VetravatiScene');
-      }
-      vetravatiScene.startNewGame();
+      currentSave.settings = preserved;
+      game3d.startNewGame();
+      ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
     },
     onStartVoyage: () => {
+      audio.unlock();
       currentSave.chapter1Completed = true;
-      travelToRegion('refuge');
+      game3d.travelToRegion('refuge');
     },
     onContinue: () => {
-      launchCurrentSave();
+      audio.unlock();
+      game3d.continueGame();
     },
     onResume: () => {
-      if (activeSceneKey === 'RegionScene') regionScene.setPaused(false);
-      else if (activeSceneKey === 'OceanVoyageScene') oceanVoyageScene.setPaused(false);
-      else vetravatiScene.setPaused(false);
+      game3d.resume();
     },
     onRestart: () => {
       audio.unlock();
-      if (activeSceneKey === 'RegionScene' || activeSceneKey === 'OceanVoyageScene') {
-        const reg = currentSave.currentRegion === 'vetravati_opening' ? 'refuge' : currentSave.currentRegion;
-        travelToRegion(reg);
-      } else {
-        vetravatiScene.startNewGame();
-      }
+      game3d.restartCurrent();
     },
     onToTitle: () => {
-      voice.stop();
-      audio.setStormIntensity(0);
-      if (game.scene.isActive('RegionScene')) game.scene.stop('RegionScene');
-      if (game.scene.isActive('OceanVoyageScene')) game.scene.stop('OceanVoyageScene');
-      if (!game.scene.isActive('VetravatiScene')) game.scene.start('VetravatiScene');
-      activeSceneKey = 'VetravatiScene';
-      ui.setRegionMode(false);
-      vetravatiScene.returnToTitle();
+      game3d.returnToTitle();
     },
     onTogglePause: () => {
-      const isPaused = window.game?.state.screen === 'paused';
-      if (activeSceneKey === 'RegionScene') regionScene.setPaused(!isPaused);
-      else if (activeSceneKey === 'OceanVoyageScene') oceanVoyageScene.setPaused(!isPaused);
-      else vetravatiScene.setPaused(!isPaused);
+      if (window.game?.state.screen === 'paused') game3d.resume();
+      else game3d.pause();
     },
     onToggleMute: () => {
       audio.unlock();
       currentSave.settings.muted = !currentSave.settings.muted;
-      audio.updateSettings(currentSave.settings);
-      voice.updateSettings(currentSave.settings);
-      vetravatiScene.updateSettings(currentSave.settings);
-      regionScene.updateSettings(currentSave.settings);
+      game3d.applySettings(currentSave.settings);
       ui.syncSettingsInputs(currentSave.settings);
-      persistSaveData(currentSave);
+      void persistSaveData(currentSave);
     },
     onSettingsChange: (nextSettings: AccessibilitySettings) => {
       currentSave.settings = { ...nextSettings, keybindings: { ...nextSettings.keybindings } };
-      audio.updateSettings(currentSave.settings);
-      voice.updateSettings(currentSave.settings);
-      vetravatiScene.updateSettings(currentSave.settings);
-      regionScene.updateSettings(currentSave.settings);
-      persistSaveData(currentSave);
+      game3d.applySettings(currentSave.settings);
+      void persistSaveData(currentSave);
     },
     onDialogueAdvance: () => {
-      if (activeSceneKey === 'RegionScene') regionScene.advanceDialogue();
-      else if (activeSceneKey === 'OceanVoyageScene') oceanVoyageScene.advanceDialogue();
-      else vetravatiScene.advanceDialogue();
+      game3d.advanceDialogue();
     },
     onVoiceReplay: () => {
       audio.unlock();
@@ -189,90 +92,58 @@ async function boot(): Promise<void> {
     },
     onRevealSail: () => {
       currentSave.chapter1Completed = true;
-      travelToRegion('refuge');
+      game3d.travelToRegion('drowned_capital');
     },
     onTravelRegion: (regionId) => {
-      // Sail across the open ocean between regions (Refuge fast-return skips if already completed)
-      if (regionId === 'refuge' && currentSave.completedRegions.length > 0) {
-        travelToRegion(regionId);
+      audio.unlock();
+      if (regionId === 'refuge' || currentSave.completedRegions.includes(regionId)) {
+        game3d.travelToRegion(regionId);
       } else {
-        sailToRegion(regionId);
+        game3d.launchOpenOcean(currentSave.currentRegion || 'refuge');
       }
     },
     onCraftRecipe: (recipe: CraftRecipe) => {
-      const m = currentSave.materials;
-      if (!canAffordCost(m, recipe.cost)) return;
-      m.timber -= recipe.cost.timber ?? 0;
-      m.fibre -= recipe.cost.fibre ?? 0;
-      m.metal -= recipe.cost.metal ?? 0;
-      m.resin -= recipe.cost.resin ?? 0;
-      if (recipe.apply === 'boat') currentSave.boatLevel += 1;
-      else if (recipe.apply === 'lantern') currentSave.lanternLevel += 1;
-      else if (recipe.apply === 'air' && !currentSave.equipment.includes('air_vessel')) {
-        currentSave.equipment.push('air_vessel');
-      } else if (
-        recipe.apply === 'tethered_spear' ||
-        recipe.apply === 'reinforced_harpoon' ||
-        recipe.apply === 'resonant_spearhead'
-      ) {
-        if (!currentSave.equipment.includes(recipe.apply)) currentSave.equipment.push(recipe.apply);
-        currentSave.activeWeapon = getBestWeaponTier(currentSave.equipment);
-      }
-      audio.playSfx('chime', 0, 0.8);
-      ui.showToast(`Crafted ${recipe.name}!`, 2.6);
-      persistSaveData(currentSave);
+      game3d.handleCraftRecipe(recipe);
+    },
+    onChooseEnding: (ending: Exclude<EndingType, null>) => {
+      game3d.handleEndingChoice(ending);
     },
     onUnlockHint: (regionId, level) => {
       currentSave.hintLevelUnlocked[regionId] = Math.max(currentSave.hintLevelUnlocked[regionId] ?? 0, level);
-      persistSaveData(currentSave);
+      void persistSaveData(currentSave);
     },
     onListSaveSlots: () => listSaveSlots(),
     onSelectSaveSlot: async (slotId, startFresh) => {
       await setActiveSlotId(slotId);
       if (startFresh) {
-        const preservedSettings = { ...currentSave.settings, keybindings: { ...currentSave.settings.keybindings } };
+        const preserved = { ...currentSave.settings, keybindings: { ...currentSave.settings.keybindings } };
         currentSave = createDefaultSave(slotId);
-        currentSave.settings = preservedSettings;
+        currentSave.settings = preserved;
         await persistSaveData(currentSave);
         ui.setContinueAvailable(false, currentSave);
-        activeSceneKey = 'VetravatiScene';
-        ui.setRegionMode(false);
-        if (game.scene.isActive('RegionScene')) game.scene.stop('RegionScene');
-        if (!game.scene.isActive('VetravatiScene')) game.scene.start('VetravatiScene');
-        vetravatiScene.configure({
-          audio,
-          ui,
-          voice,
-          save: currentSave,
-          onSaveProgress: (updated) => {
-            currentSave = { ...currentSave, ...updated };
-            ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
-            persistSaveData(currentSave);
-          },
-          onScreenChange: (screen) => {
-            if (window.game) window.game.state.screen = screen;
-          },
-        });
-        vetravatiScene.startNewGame();
+        game3d.startNewGame();
       } else {
         const { save, hasExisting, recoveredFromBackup } = await loadSaveSlot(slotId);
         currentSave = save;
-        audio.updateSettings(save.settings);
-        voice.updateSettings(save.settings);
-        vetravatiScene.updateSettings(save.settings);
-        regionScene.updateSettings(save.settings);
+        game3d.applySettings(save.settings);
         ui.syncSettingsInputs(save.settings);
         ui.setContinueAvailable(hasExisting, currentSave);
         if (recoveredFromBackup) {
-          ui.showToast(`Slot ${slotId} recovered from backup save.`, 3.2);
+          ui.showToast('Recovered save data from integrity backup.', 3.0);
         }
-        launchCurrentSave();
+        if (hasExisting) {
+          game3d.continueGame();
+        } else {
+          game3d.startNewGame();
+        }
       }
     },
     onDeleteSaveSlot: async (slotId) => {
       await deleteSaveSlot(slotId);
       if (currentSave.slotId === slotId) {
+        const preserved = { ...currentSave.settings, keybindings: { ...currentSave.settings.keybindings } };
         currentSave = createDefaultSave(slotId);
+        currentSave.settings = preserved;
         ui.setContinueAvailable(false, currentSave);
       }
     },
@@ -290,152 +161,33 @@ async function boot(): Promise<void> {
     },
     getTouchMode: () => touchControls?.getModeSetting() ?? loadTouchModePreference(),
     onInteractPromptTap: () => {
-      touchControls?.triggerTapAction('interact');
-    },
-    onChooseEnding: (ending: Exclude<EndingType, null>) => {
-      currentSave.endingReached = ending;
-      if (!currentSave.completedRegions.includes('last_shore')) {
-        currentSave.completedRegions.push('last_shore');
-      }
-      persistSaveData(currentSave);
-      audio.playMusic('sanctuary');
-      ui.setQuietFinaleMode(false);
-      ui.showEpilogue(ending, currentSave);
-      if (window.game) window.game.state.screen = 'ending';
+      const code = currentSave.settings.keybindings?.interact || DEFAULT_KEYBINDINGS.interact;
+      window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
+      setTimeout(() => {
+        window.dispatchEvent(new KeyboardEvent('keyup', { code, key: code, bubbles: true }));
+      }, 60);
     },
   });
 
-  vetravatiScene.configure({
+  const root = document.getElementById('game-root')!;
+  game3d = new Pralaya3DGame(root, {
+    get save() {
+      return currentSave;
+    },
+    set save(v: SaveData) {
+      currentSave = v;
+    },
     audio,
-    ui,
     voice,
-    save: currentSave,
-    onSaveProgress: (updated) => {
-      currentSave = { ...currentSave, ...updated };
+    ui,
+    input,
+    persistSave: async () => {
+      await persistSaveData(currentSave);
       ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
-      persistSaveData(currentSave);
     },
-    onScreenChange: (screen) => {
-      if (window.game) window.game.state.screen = screen;
+    markMenuMusicEligible: () => {
+      audio.unlock();
     },
-    onSceneReady: () => {
-      vetravatiCreated = true;
-      if (pendingPreviewRegion) {
-        const target = pendingPreviewRegion;
-        pendingPreviewRegion = null;
-        travelToRegion(target);
-      }
-    },
-  });
-
-  regionScene.configure({
-    audio,
-    ui,
-    voice,
-    getSave: () => currentSave,
-    onSaveProgress: (updated) => {
-      currentSave = updated;
-      ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
-      persistSaveData(currentSave);
-    },
-    onOpenChart: () => ui.openWorldChart(),
-    onOpenJournal: () => ui.openJournal(),
-    onOpenCraft: () => ui.openCraftAndRefuge(),
-    onSailToRegion: (regionId) => sailToRegion(regionId),
-    onTriggerEndingChoice: () => {
-      ui.showEndingChoice(currentSave.sanctuaryRestored);
-    },
-    onScreenChange: (screen) => {
-      if (window.game) window.game.state.screen = screen;
-    },
-  });
-
-  oceanVoyageScene.configure({
-    audio,
-    ui,
-    voice,
-    getSave: () => currentSave,
-    onSaveProgress: (updated) => {
-      currentSave = updated;
-      persistSaveData(currentSave);
-    },
-    onArriveRegion: (regionId) => {
-      travelToRegion(regionId);
-    },
-    onScreenChange: (screen) => {
-      if (window.game) window.game.state.screen = screen;
-    },
-  });
-
-  window.game = {
-    state: {
-      screen: 'title',
-      score: 0,
-      lives: 3,
-      hp: 100,
-      maxHp: 100,
-      region: 'vetravati_opening',
-      realityState: 'A',
-      tidePhase: 'low',
-      resonanceCharge: 100,
-      phase: 'morning',
-      playerMode: 'ground',
-      player: { x: 110, y: 276, vx: 0, vy: 0, breath: 1 },
-      waterLevel: 336,
-      tasksCompleted: 0,
-    },
-    sim(seconds: number) {
-      const steps = Math.max(1, Math.round(seconds * 60));
-      const dt = seconds / steps;
-      for (let i = 0; i < steps; i++) {
-        if (activeSceneKey === 'RegionScene') regionScene.simStep(dt);
-        else vetravatiScene.simStep(dt);
-      }
-    },
-    pause() {
-      if (activeSceneKey === 'RegionScene') regionScene.setPaused(true);
-      else vetravatiScene.setPaused(true);
-    },
-    resume() {
-      if (activeSceneKey === 'RegionScene') regionScene.setPaused(false);
-      else vetravatiScene.setPaused(false);
-    },
-    travelTo(region: RegionId) {
-      if (region === 'vetravati_opening') {
-        activeSceneKey = 'VetravatiScene';
-        ui.setRegionMode(false);
-        if (game.scene.isActive('RegionScene')) game.scene.stop('RegionScene');
-        if (!game.scene.isActive('VetravatiScene')) game.scene.start('VetravatiScene');
-        vetravatiScene.startNewGame();
-      } else {
-        travelToRegion(region);
-      }
-    },
-  };
-
-  game = new Phaser.Game({
-    type: Phaser.AUTO,
-    parent: 'game-root',
-    width: 640,
-    height: 360,
-    backgroundColor: '#140f12',
-    pixelArt: true,
-    roundPixels: true,
-    antialias: false,
-    scale: {
-      mode: Phaser.Scale.FIT,
-      autoCenter: Phaser.Scale.CENTER_BOTH,
-      width: 640,
-      height: 360,
-    },
-    scene: [vetravatiScene, oceanVoyageScene, regionScene],
-  });
-
-  game.events.once('ready', () => {
-    const canvas = game.canvas;
-    if (canvas) {
-      canvas.addEventListener('webglcontextlost', (e: Event) => e.preventDefault());
-    }
   });
 
   setTouchGamepadMode('menu');
@@ -463,45 +215,38 @@ async function boot(): Promise<void> {
 
   loadSaveData().then(({ save, hasExisting, recoveredFromBackup }) => {
     currentSave = save;
-    audio.updateSettings(save.settings);
-    voice.updateSettings(save.settings);
-    vetravatiScene.updateSettings(save.settings);
-    regionScene.updateSettings(save.settings);
+    game3d.applySettings(save.settings);
     ui.syncSettingsInputs(save.settings);
     ui.setContinueAvailable(hasExisting, currentSave);
     if (recoveredFromBackup) {
       ui.showToast(`Save Slot ${save.slotId} recovered from backup.`, 3.0);
     }
 
-    const params = new URLSearchParams(window.location.search);
-    const reqRegion = params.get('region') as RegionId | null;
-    if (reqRegion && reqRegion !== 'vetravati_opening') {
-      const equipForPreview: Record<string, typeof currentSave.equipment> = {
-        refuge: ['rope_spool', 'short_spear', 'lantern', 'survey_instrument'],
-        drowned_capital: ['rope_spool', 'short_spear', 'lantern'],
-        canopy_sea: ['rope_spool', 'short_spear', 'lantern', 'survey_instrument'],
-        sunken_observatory: ['rope_spool', 'short_spear', 'lantern', 'survey_instrument', 'reinforced_rope'],
-        salt_kingdom: ['rope_spool', 'short_spear', 'lantern', 'survey_instrument', 'reinforced_rope', 'current_vane'],
-        abyssal_archive: ['rope_spool', 'short_spear', 'lantern', 'survey_instrument', 'reinforced_rope', 'current_vane', 'air_vessel'],
-        last_shore: ['rope_spool', 'short_spear', 'lantern', 'survey_instrument', 'reinforced_rope', 'current_vane', 'air_vessel', 'relay_buoy'],
-      };
-      if (equipForPreview[reqRegion]) {
-        currentSave.equipment = [...equipForPreview[reqRegion]];
-        if (vetravatiCreated) {
-          travelToRegion(reqRegion);
-        } else {
-          pendingPreviewRegion = reqRegion;
-        }
+    const reqRegion = bootParams.get('region') as RegionId | null;
+    if (reqRegion && WORLD_REGION_VALID(reqRegion)) {
+      if (reqRegion !== 'vetravati_opening') {
+        currentSave.equipment = [
+          'rope_spool',
+          'short_spear',
+          'lantern',
+          'survey_instrument',
+          'reinforced_rope',
+          'tethered_spear',
+          'reinforced_harpoon',
+          'current_vane',
+          'air_vessel',
+          'relay_buoy',
+        ];
+        currentSave.chapter1Completed = true;
+        currentSave.sanctuaryRestored = true;
+        game3d.travelToRegion(reqRegion);
+      } else {
+        game3d.startNewGame();
       }
     }
   });
 
-  registerAutoSave(() => {
-    if (activeSceneKey === 'VetravatiScene') {
-      return { ...currentSave, ...vetravatiScene.getSaveSnapshot() };
-    }
-    return currentSave;
-  });
+  registerAutoSave(() => currentSave);
 
   const unlockOnce = () => {
     audio.unlock();
@@ -551,6 +296,19 @@ async function boot(): Promise<void> {
     if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
   }
   touchControls.syncVisibility();
+}
+
+function WORLD_REGION_VALID(r: string): r is RegionId {
+  return [
+    'vetravati_opening',
+    'refuge',
+    'drowned_capital',
+    'canopy_sea',
+    'sunken_observatory',
+    'salt_kingdom',
+    'abyssal_archive',
+    'last_shore',
+  ].includes(r);
 }
 
 boot();

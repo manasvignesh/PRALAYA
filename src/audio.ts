@@ -284,19 +284,23 @@ export class AudioManager {
     const freqs =
       state === 'A' ? [293.66, 440.0] : state === 'B' ? [293.66, 392.0, 587.33] : [261.63, 392.0, 523.25];
     const now = this.ctx.currentTime;
-    const vol = Math.max(0, Math.min(0.12, this.settings.sfxVolume * 0.08));
+    const vol = Math.max(0.001, Math.min(0.12, this.settings.sfxVolume * 0.08));
     for (const f of freqs) {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, now);
-      g.gain.setValueAtTime(0.001, now);
-      g.gain.exponentialRampToValueAtTime(vol, now + 0.08);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + 1.15);
-      osc.connect(g);
-      g.connect(this.ctx.destination);
-      osc.start(now);
-      osc.stop(now + 1.2);
+      try {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.exponentialRampToValueAtTime(vol, now + 0.08);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 1.2);
+      } catch {
+        // Ignore AudioParam ramp boundaries
+      }
     }
   }
 
@@ -410,18 +414,23 @@ export class AudioManager {
   }
 
   private playTone(freq: number, durSec: number, type: OscillatorType, maxGain: number): void {
-    if (!this.ctx || this.settings.muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.exponentialRampToValueAtTime(maxGain * this.settings.sfxVolume, now + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0005, now + durSec);
-    osc.connect(g);
-    g.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + durSec + 0.02);
+    if (!this.ctx || this.settings.muted || this.settings.sfxVolume <= 0.001) return;
+    try {
+      const now = this.ctx.currentTime;
+      const peak = Math.max(0.0012, maxGain * this.settings.sfxVolume);
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.exponentialRampToValueAtTime(peak, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + Math.max(0.04, durSec));
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + durSec + 0.02);
+    } catch {
+      // Ignore AudioParam ramp errors on suspended contexts
+    }
   }
 }

@@ -41,8 +41,6 @@ if (fs.existsSync(path.join(root, 'manifest.webmanifest'))) {
 }
 fs.mkdirSync(path.join(outDir, 'dist'), { recursive: true });
 fs.copyFileSync(path.join(root, 'dist', 'bundle.js'), path.join(outDir, 'dist', 'bundle.js'));
-fs.mkdirSync(path.join(outDir, 'vendor'), { recursive: true });
-fs.copyFileSync(path.join(root, 'vendor', 'phaser.min.js'), path.join(outDir, 'vendor', 'phaser.min.js'));
 fs.cpSync(path.join(root, 'assets'), path.join(outDir, 'assets'), { recursive: true });
 
 const headersContent = `/index.html

@@ -40,6 +40,14 @@ import {
 } from './.compiled/voiceScript.mjs';
 import { CinematicDirector } from './.compiled/cinematics.mjs';
 import { createGroveLockupHtml, createGroveTreeSvg } from './.compiled/branding.mjs';
+import {
+  createResonanceWorldState,
+  evaluateCausalWorld,
+  isMechanismBound,
+  toggleMemoryBind,
+  tryShiftWorldReality,
+} from './.compiled/engine3d_resonanceSystem.mjs';
+import { OCEAN_WAYPOINTS, WORLD_CHAPTERS } from './.compiled/engine3d_worldChapters.mjs';
 
 test('Tide cycle progresses deterministically through all four phases', () => {
   assert.equal(getTideState(0, 12).phase, 'low');
@@ -338,4 +346,72 @@ test('Grove Games vector branding renders animated tree SVG and all five placeme
     assert.ok(html.includes('GAMES'), `Missing GAMES in ${variant}`);
     assert.ok(html.includes('<svg'), `Missing tree emblem SVG in ${variant}`);
   }
+});
+
+test('3D Memory Binding persists mechanisms across reality shifts and drives causal outcomes', () => {
+  const world = createResonanceWorldState(true, 1);
+  const wheel = {
+    id: 'observatory_waterwheel',
+    name: 'Remembered Aqueduct Wheel',
+    description: 'Drives Meridian rings',
+    kind: 'waterwheel',
+    originState: 'B',
+    x: -6,
+    y: 1.8,
+    z: -6,
+    w: 1.6,
+    h: 2.0,
+    d: 1.6,
+    operated: true,
+    affectsWaterY: -0.05,
+    unlocksTargetId: 'meridian_sentinel_shield',
+    echoRisk: 0.55,
+  };
+
+  // Cannot bind State B mechanism while still standing in State A
+  const tooEarly = toggleMemoryBind(world, wheel, [wheel], 1.2);
+  assert.equal(tooEarly.ok, false);
+
+  // Shift cleanly to State B on open floor, then Bind
+  const shiftedB = tryShiftWorldReality(world, 'B', [], { x: -6, y: 1.8, z: -6 });
+  assert.equal(shiftedB.ok, true);
+
+  const bound = toggleMemoryBind(world, wheel, [wheel], 1.5);
+  assert.equal(bound.ok, true);
+  assert.equal(bound.bound, true);
+  assert.equal(isMechanismBound('observatory_waterwheel', world), true);
+
+  // Shift back to State A; bound mechanism keeps water drained, target unlocked, and emits Echo pull
+  const shiftedA = tryShiftWorldReality(world, 'A', [], { x: -6, y: 1.8, z: -6 });
+  assert.equal(shiftedA.ok, true);
+  const causal = evaluateCausalWorld(world, [wheel], 0.3);
+  assert.equal(causal.effectiveWaterY, -0.05);
+  assert.ok(causal.unlockedTargets.includes('meridian_sentinel_shield'));
+  assert.deepEqual(causal.activeEchoPullPos, { x: -6, y: 1.8, z: -6 });
+});
+
+test('3D tryShiftWorldReality blocks materializing solid walls around Ila', () => {
+  const world = createResonanceWorldState(false, 1);
+  const solids = [{ id: 'wall_b', x: 0, y: 1.0, z: 0, w: 4, h: 3, d: 4, states: ['B'] }];
+  const blocked = tryShiftWorldReality(world, 'B', solids, { x: 0.2, y: 0.5, z: -0.2 });
+  assert.equal(blocked.ok, false);
+  assert.equal(world.currentState, 'A');
+});
+
+test('All 8 3D campaign regions and ocean harbour waypoints are cleanly authored', () => {
+  const expectedIds = [
+    'vetravati_opening',
+    'refuge',
+    'drowned_capital',
+    'canopy_sea',
+    'sunken_observatory',
+    'salt_kingdom',
+    'abyssal_archive',
+    'last_shore',
+  ];
+  for (const id of expectedIds) {
+    assert.ok(WORLD_CHAPTERS[id], `Missing 3D chapter ${id}`);
+    assert.ok(WORLD_CHAPTERS[id].solids.length >= 3, `Sparse 3D solids in ${id}`);
+  }
+  assert.equal(OCEAN_WAYPOINTS.length, 7);
 });
