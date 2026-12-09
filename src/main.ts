@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { AudioManager } from './audio';
+import { StudioSplashController } from './branding';
 import { UIController } from './ui';
 import { VoiceManager } from './voiceSystem';
 import {
@@ -101,9 +102,9 @@ async function boot(): Promise<void> {
         ui,
         voice,
         save: currentSave,
-        onSaveProgress: (updated) => {
+          onSaveProgress: (updated) => {
           currentSave = { ...currentSave, ...updated };
-          ui.setContinueAvailable(hasProgressInSave(currentSave));
+          ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
           persistSaveData(currentSave);
         },
         onScreenChange: (screen) => {
@@ -231,7 +232,7 @@ async function boot(): Promise<void> {
         currentSave = createDefaultSave(slotId);
         currentSave.settings = preservedSettings;
         await persistSaveData(currentSave);
-        ui.setContinueAvailable(false);
+        ui.setContinueAvailable(false, currentSave);
         activeSceneKey = 'VetravatiScene';
         ui.setRegionMode(false);
         if (game.scene.isActive('RegionScene')) game.scene.stop('RegionScene');
@@ -243,7 +244,7 @@ async function boot(): Promise<void> {
           save: currentSave,
           onSaveProgress: (updated) => {
             currentSave = { ...currentSave, ...updated };
-            ui.setContinueAvailable(hasProgressInSave(currentSave));
+            ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
             persistSaveData(currentSave);
           },
           onScreenChange: (screen) => {
@@ -259,7 +260,7 @@ async function boot(): Promise<void> {
         vetravatiScene.updateSettings(save.settings);
         regionScene.updateSettings(save.settings);
         ui.syncSettingsInputs(save.settings);
-        ui.setContinueAvailable(hasExisting);
+        ui.setContinueAvailable(hasExisting, currentSave);
         if (recoveredFromBackup) {
           ui.showToast(`Slot ${slotId} recovered from backup save.`, 3.2);
         }
@@ -270,8 +271,17 @@ async function boot(): Promise<void> {
       await deleteSaveSlot(slotId);
       if (currentSave.slotId === slotId) {
         currentSave = createDefaultSave(slotId);
-        ui.setContinueAvailable(false);
+        ui.setContinueAvailable(false, currentSave);
       }
+    },
+    onUiSound: (kind) => {
+      audio.unlock();
+      audio.playUiSfx(kind);
+    },
+    onReplayIntro: () => {
+      audio.unlock();
+      ui.setTitleMenuEntering(true);
+      studioSplash.play(true);
     },
     onChooseEnding: (ending: Exclude<EndingType, null>) => {
       currentSave.endingReached = ending;
@@ -293,7 +303,7 @@ async function boot(): Promise<void> {
     save: currentSave,
     onSaveProgress: (updated) => {
       currentSave = { ...currentSave, ...updated };
-      ui.setContinueAvailable(hasProgressInSave(currentSave));
+      ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
       persistSaveData(currentSave);
     },
     onScreenChange: (screen) => {
@@ -316,7 +326,7 @@ async function boot(): Promise<void> {
     getSave: () => currentSave,
     onSaveProgress: (updated) => {
       currentSave = updated;
-      ui.setContinueAvailable(hasProgressInSave(currentSave));
+      ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
       persistSaveData(currentSave);
     },
     onOpenChart: () => ui.openWorldChart(),
@@ -421,6 +431,27 @@ async function boot(): Promise<void> {
 
   setTouchGamepadMode('menu');
 
+  const studioSplash = new StudioSplashController('studio-splash', {
+    onPlayIntroChime: () => {
+      audio.unlock();
+      audio.playStudioIntro();
+    },
+    onBeginFadeToMenu: () => {
+      ui.setTitleMenuEntering(false);
+    },
+    onFinished: () => {
+      ui.setTitleMenuEntering(false);
+    },
+  });
+
+  const bootParams = new URLSearchParams(window.location.search);
+  if (bootParams.get('region') || bootParams.get('skipSplash') === '1') {
+    studioSplash.forceSkipImmediate();
+  } else {
+    ui.setTitleMenuEntering(true);
+    studioSplash.play(false);
+  }
+
   loadSaveData().then(({ save, hasExisting, recoveredFromBackup }) => {
     currentSave = save;
     audio.updateSettings(save.settings);
@@ -428,7 +459,7 @@ async function boot(): Promise<void> {
     vetravatiScene.updateSettings(save.settings);
     regionScene.updateSettings(save.settings);
     ui.syncSettingsInputs(save.settings);
-    ui.setContinueAvailable(hasExisting);
+    ui.setContinueAvailable(hasExisting, currentSave);
     if (recoveredFromBackup) {
       ui.showToast(`Save Slot ${save.slotId} recovered from backup.`, 3.0);
     }

@@ -28,9 +28,9 @@
   ));
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-  // ../../../AppData/Local/Temp/pralaya-build-dPtQO5/phaser-global-shim.cjs
+  // ../../../AppData/Local/Temp/pralaya-build-e4Lg3a/phaser-global-shim.cjs
   var require_phaser_global_shim = __commonJS({
-    "../../../AppData/Local/Temp/pralaya-build-dPtQO5/phaser-global-shim.cjs"(exports, module) {
+    "../../../AppData/Local/Temp/pralaya-build-e4Lg3a/phaser-global-shim.cjs"(exports, module) {
       module.exports = globalThis.Phaser;
     }
   });
@@ -334,6 +334,63 @@
         this.playSfx("splash", 0.1, 0.45);
       }
     }
+    /**
+     * Signature Grove Games organic studio intro motif:
+     * soft cedar tap followed by a warm resonant G–D–B–A natural chord.
+     */
+    playStudioIntro() {
+      if (!this.unlocked || this.settings.muted || !this.ctx) return;
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {
+        });
+      }
+      const now = this.ctx.currentTime;
+      const baseVol = Math.max(0.02, Math.min(0.14, this.settings.sfxVolume * 0.12));
+      const tap = this.ctx.createOscillator();
+      const tapGain = this.ctx.createGain();
+      tap.type = "triangle";
+      tap.frequency.setValueAtTime(146.83, now);
+      tap.frequency.exponentialRampToValueAtTime(98, now + 0.14);
+      tapGain.gain.setValueAtTime(1e-3, now);
+      tapGain.gain.exponentialRampToValueAtTime(baseVol * 0.75, now + 0.015);
+      tapGain.gain.exponentialRampToValueAtTime(5e-4, now + 0.24);
+      tap.connect(tapGain);
+      tapGain.connect(this.ctx.destination);
+      tap.start(now);
+      tap.stop(now + 0.26);
+      const notes = [
+        { f: 293.66, t: 0.16, d: 1.5, type: "sine", scale: 0.68 },
+        { f: 392, t: 0.34, d: 1.6, type: "sine", scale: 0.72 },
+        { f: 493.88, t: 0.56, d: 1.7, type: "triangle", scale: 0.44 },
+        { f: 440, t: 0.86, d: 1.85, type: "sine", scale: 0.56 }
+      ];
+      for (const n of notes) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = n.type;
+        osc.frequency.setValueAtTime(n.f, now + n.t);
+        g.gain.setValueAtTime(8e-4, now + n.t);
+        g.gain.exponentialRampToValueAtTime(baseVol * n.scale, now + n.t + 0.06);
+        g.gain.exponentialRampToValueAtTime(4e-4, now + n.t + n.d);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now + n.t);
+        osc.stop(now + n.t + n.d + 0.05);
+      }
+    }
+    /** Restrained tactile wood/copper UI interaction feedback */
+    playUiSfx(kind) {
+      if (!this.unlocked || this.settings.muted || !this.ctx) return;
+      if (kind === "hover") {
+        this.playTone(460, 0.045, "triangle", 0.035);
+      } else if (kind === "open") {
+        this.playTone(392, 0.09, "sine", 0.065);
+        setTimeout(() => this.playTone(587.33, 0.12, "sine", 0.05), 45);
+      } else {
+        this.playTone(320, 0.06, "triangle", 0.07);
+        this.playTone(640, 0.09, "sine", 0.045);
+      }
+    }
     playTone(freq, durSec, type, maxGain) {
       if (!this.ctx || this.settings.muted) return;
       const now = this.ctx.currentTime;
@@ -348,6 +405,253 @@
       g.connect(this.ctx.destination);
       osc.start(now);
       osc.stop(now + durSec + 0.02);
+    }
+  };
+
+  // src/branding.ts
+  function createGroveTreeSvg(className = "gg-tree-svg", animated = false) {
+    const animCls = animated ? " gg-tree-animated" : "";
+    return `
+<svg viewBox="0 0 240 206" class="${className}${animCls}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+  <!-- Subtle horizontal ground baseline -->
+  <line class="gg-ground-line" x1="58" y1="194" x2="182" y2="194" stroke="#b87114" stroke-width="2.2" stroke-linecap="round" opacity="0.72" />
+
+  <!-- Ochre Trunk & Spreading Roots -->
+  <g class="gg-trunk-group">
+    <path class="gg-trunk-main" fill="#b46b0e" d="
+      M 73 193
+      C 95 190 105 178 106 160
+      C 106 146 105 139 98 132
+      L 73 116
+      L 81 107
+      L 109 124
+      L 111 88
+      L 126 88
+      L 127 122
+      L 156 107
+      L 164 116
+      L 138 134
+      C 132 140 132 148 133 160
+      C 134 178 145 190 167 193
+      Z
+    " />
+    <!-- Subtle inner bark depth bevel -->
+    <path class="gg-trunk-shade" fill="#8f5108" opacity="0.48" d="
+      M 121 90 L 126 90 L 127 123 L 158 109 L 163 115 L 137 134 C 132 140 132 148 133 160 C 134 176 144 188 162 192 L 137 192 C 127 184 123 171 122 154 Z
+    " />
+  </g>
+
+  <!-- Layered Folded Canopy Leaves (Back-to-Front, Staggered Origin) -->
+  <!-- 1. Left mid-shadow emerald lobe -->
+  <g class="gg-leaf gg-leaf-1" style="--leaf-i:0; transform-origin: 96px 104px;">
+    <path fill="#387314" d="M 96 104 A 30 30 0 1 1 116 56 L 96 104 Z" />
+    <path fill="#589a1f" d="M 96 104 L 74 72 A 28 28 0 0 1 116 56 Z" />
+  </g>
+
+  <!-- 2. Lower-left folded three-tone cluster -->
+  <g class="gg-leaf gg-leaf-2" style="--leaf-i:1; transform-origin: 82px 116px;">
+    <path fill="#56971c" d="M 39 123 A 29 29 0 0 0 80 123 Z" />
+    <path fill="#3c7915" d="M 59 144 L 39 123 L 59 108 Z" />
+    <path fill="#94cb22" d="M 59 108 L 89 96 A 27 27 0 0 1 80 123 L 59 108 Z" />
+    <path fill="#cce538" d="M 32 117 A 31 31 0 0 1 86 92 L 59 108 L 32 117 Z" />
+  </g>
+
+  <!-- 3. Upper-left bright chartreuse leaf -->
+  <g class="gg-leaf gg-leaf-3" style="--leaf-i:2; transform-origin: 82px 76px;">
+    <path fill="#66a621" d="M 45 64 A 24 24 0 0 0 79 75 L 88 53 Z" />
+    <path fill="#c8e336" d="M 42 58 A 27 27 0 0 1 88 49 C 90 61 84 74 71 78 L 42 58 Z" />
+  </g>
+
+  <!-- 4. Upper-right bright sunlit leaf -->
+  <g class="gg-leaf gg-leaf-4" style="--leaf-i:3; transform-origin: 158px 78px;">
+    <path fill="#5fa01f" d="M 155 56 A 24 24 0 0 0 193 72 L 172 86 Z" />
+    <path fill="#cbe438" d="M 150 53 A 27 27 0 0 1 196 68 C 194 82 180 89 166 84 L 150 53 Z" />
+  </g>
+
+  <!-- 5. Top Crown Leaf (center-apex wedge) -->
+  <g class="gg-leaf gg-leaf-5" style="--leaf-i:4; transform-origin: 120px 64px;">
+    <path fill="#3b7615" d="M 122 50 L 142 35 A 25 25 0 0 1 135 66 Z" />
+    <path fill="#6db021" d="M 118 46 L 138 22 A 26 26 0 0 1 151 48 L 124 62 Z" />
+    <path fill="#d0e73c" d="M 88 38 A 31 31 0 0 1 138 22 L 118 46 L 131 62 L 88 38 Z" />
+  </g>
+
+  <!-- 6. Lower-right deep emerald & lime cluster -->
+  <g class="gg-leaf gg-leaf-6" style="--leaf-i:5; transform-origin: 154px 116px;">
+    <path fill="#2c6010" d="M 157 125 L 198 124 A 29 29 0 0 1 157 146 Z" />
+    <path fill="#6aa91e" d="M 140 111 L 176 105 A 28 28 0 0 1 198 124 L 157 125 Z" />
+    <path fill="#9cd026" d="M 176 80 A 30 30 0 0 1 206 114 L 176 105 Z" />
+    <path fill="#cae437" d="M 148 90 A 29 29 0 0 1 195 82 L 176 105 L 148 90 Z" />
+  </g>
+
+  <!-- 7. Center sunlit focal leaf -->
+  <g class="gg-leaf gg-leaf-7" style="--leaf-i:6; transform-origin: 122px 104px;">
+    <path fill="#356c13" d="M 137 64 A 22 22 0 0 1 146 98 L 123 90 Z" />
+    <path fill="#cde63b" d="M 110 88 C 110 70 125 60 139 67 C 151 74 152 93 139 104 C 127 114 110 104 110 88 Z" />
+  </g>
+</svg>`.trim();
+  }
+  function createGroveLockupHtml(variant) {
+    if (variant === "splash") {
+      return `
+      <div class="gg-splash-lockup">
+        <div class="gg-splash-tree-wrap">
+          ${createGroveTreeSvg("gg-tree-svg gg-tree-hero", true)}
+        </div>
+        <div class="gg-wordmark-mask">
+          <div class="gg-wordmark gg-wordmark-splash" aria-label="Grove Games">
+            <span class="gg-word-top">GROVE</span>
+            <span class="gg-word-bottom">GAMES</span>
+          </div>
+        </div>
+        <div class="gg-splash-rule">
+          <span class="gg-rule-bar"></span>
+          <span class="gg-rule-text">Ananta Desha  \xB7  Original Worlds</span>
+          <span class="gg-rule-bar"></span>
+        </div>
+      </div>
+    `;
+    }
+    if (variant === "title") {
+      return `
+      ${createGroveTreeSvg("gg-tree-svg gg-tree-badge", false)}
+      <span class="gg-badge-copy">
+        <span class="gg-badge-kicker">A Studio Release By</span>
+        <span class="gg-badge-name">GROVE GAMES</span>
+      </span>
+    `;
+    }
+    if (variant === "pause") {
+      return `
+      <div class="gg-pause-stamp" aria-label="Grove Games">
+        ${createGroveTreeSvg("gg-tree-svg gg-tree-mini", false)}
+        <span>GROVE GAMES</span>
+      </div>
+    `;
+    }
+    if (variant === "ending") {
+      return `
+      <div class="gg-ending-seal">
+        ${createGroveTreeSvg("gg-tree-svg gg-tree-seal", false)}
+        <div class="gg-ending-seal-text">Crafted by <strong>GROVE GAMES</strong></div>
+      </div>
+    `;
+    }
+    return `
+    <div class="gg-credits-card">
+      ${createGroveTreeSvg("gg-tree-svg gg-tree-credits", false)}
+      <div>
+        <div class="gg-credits-studio">GROVE GAMES</div>
+        <div class="gg-credits-sub">Original Narrative &amp; Atmospheric Craft \u2022 India</div>
+      </div>
+    </div>
+  `;
+  }
+  var StudioSplashController = class {
+    constructor(rootId = "studio-splash", hooks = {}) {
+      this.hooks = hooks;
+      __publicField(this, "root");
+      __publicField(this, "finished", false);
+      __publicField(this, "bridging", false);
+      __publicField(this, "startMs", 0);
+      __publicField(this, "chimePlayed", false);
+      __publicField(this, "bridgeTimer", null);
+      __publicField(this, "doneTimer", null);
+      __publicField(this, "keyHandler", null);
+      __publicField(this, "ptrHandler", null);
+      this.root = document.getElementById(rootId);
+    }
+    isActive() {
+      return Boolean(this.root && !this.finished && !this.root.classList.contains("hidden-ui"));
+    }
+    play(isReplay = false) {
+      if (!this.root) {
+        this.hooks.onBeginFadeToMenu?.();
+        this.hooks.onFinished?.();
+        return;
+      }
+      this.clearTimers();
+      this.finished = false;
+      this.bridging = false;
+      this.chimePlayed = false;
+      this.startMs = performance.now();
+      this.root.innerHTML = `
+      <div class="gg-splash-atmosphere" aria-hidden="true"></div>
+      <div class="gg-splash-stage">
+        ${createGroveLockupHtml("splash")}
+      </div>
+      <button type="button" class="gg-splash-skip" id="gg-splash-skip">
+        ${isReplay ? "Tap or press any key to return" : "Tap or press any key"}
+      </button>
+    `;
+      this.root.classList.remove("hidden-ui", "gg-phase-bridge", "gg-phase-done");
+      void this.root.offsetWidth;
+      this.root.classList.add("gg-phase-active");
+      window.setTimeout(() => {
+        if (!this.finished && !this.chimePlayed) {
+          this.hooks.onPlayIntroChime?.();
+        }
+      }, 320);
+      const handleUserSkipOrGesture = () => {
+        if (!this.chimePlayed) {
+          this.chimePlayed = true;
+          this.hooks.onPlayIntroChime?.();
+        }
+        if (performance.now() - this.startMs >= 520) {
+          this.triggerBridge();
+        }
+      };
+      this.ptrHandler = () => handleUserSkipOrGesture();
+      this.keyHandler = (e) => {
+        if (e.key === "Tab") return;
+        handleUserSkipOrGesture();
+      };
+      this.root.addEventListener("pointerdown", this.ptrHandler);
+      window.addEventListener("keydown", this.keyHandler);
+      this.bridgeTimer = window.setTimeout(() => this.triggerBridge(), 2450);
+    }
+    triggerBridge() {
+      if (!this.root || this.bridging || this.finished) return;
+      this.bridging = true;
+      this.clearTimers();
+      this.root.classList.add("gg-phase-bridge");
+      this.hooks.onBeginFadeToMenu?.();
+      this.doneTimer = window.setTimeout(() => {
+        if (!this.root || this.finished) return;
+        this.finished = true;
+        this.detachListeners();
+        this.root.classList.add("gg-phase-done", "hidden-ui");
+        this.hooks.onFinished?.();
+      }, 920);
+    }
+    forceSkipImmediate() {
+      this.clearTimers();
+      this.detachListeners();
+      this.finished = true;
+      if (this.root) {
+        this.root.classList.add("hidden-ui");
+      }
+      this.hooks.onBeginFadeToMenu?.();
+      this.hooks.onFinished?.();
+    }
+    detachListeners() {
+      if (this.root && this.ptrHandler) {
+        this.root.removeEventListener("pointerdown", this.ptrHandler);
+        this.ptrHandler = null;
+      }
+      if (this.keyHandler) {
+        window.removeEventListener("keydown", this.keyHandler);
+        this.keyHandler = null;
+      }
+    }
+    clearTimers() {
+      if (this.bridgeTimer !== null) {
+        clearTimeout(this.bridgeTimer);
+        this.bridgeTimer = null;
+      }
+      if (this.doneTimer !== null) {
+        clearTimeout(this.doneTimer);
+        this.doneTimer = null;
+      }
     }
   };
 
@@ -2463,9 +2767,13 @@
       __publicField(this, "titleControlsHint", document.getElementById("title-controls-hint"));
       __publicField(this, "btnStart", document.getElementById("btn-start"));
       __publicField(this, "btnContinue", document.getElementById("btn-continue"));
+      __publicField(this, "continueMeta", document.getElementById("continue-meta"));
       __publicField(this, "btnSaves", document.getElementById("btn-saves"));
       __publicField(this, "btnTitleSettings", document.getElementById("btn-title-settings"));
       __publicField(this, "btnCredits", document.getElementById("btn-credits"));
+      __publicField(this, "titleStudioBadge", document.getElementById("title-studio-badge"));
+      __publicField(this, "pauseStudioStamp", document.getElementById("pause-studio-stamp"));
+      __publicField(this, "creditsStudioSlot", document.getElementById("credits-studio-slot"));
       __publicField(this, "btnChart", document.getElementById("btn-chart"));
       __publicField(this, "btnJournal", document.getElementById("btn-journal"));
       __publicField(this, "btnCraft", document.getElementById("btn-craft"));
@@ -2506,9 +2814,22 @@
       __publicField(this, "padCooldown", 0);
       __publicField(this, "prevPadButtons", []);
       this.settings = { ...initialSettings, keybindings: { ...initialSettings.keybindings } };
+      this.initStudioBranding();
       this.syncSettingsInputs();
       this.bindEvents();
       this.startMenuGamepadLoop();
+    }
+    initStudioBranding() {
+      this.titleStudioBadge.innerHTML = createGroveLockupHtml("title");
+      if (this.pauseStudioStamp) {
+        this.pauseStudioStamp.innerHTML = createGroveLockupHtml("pause");
+      }
+      if (this.creditsStudioSlot) {
+        this.creditsStudioSlot.innerHTML = createGroveLockupHtml("credits");
+      }
+    }
+    setTitleMenuEntering(entering) {
+      this.titleScreen.classList.toggle("menu-entering", entering);
     }
     bindEvents() {
       this.btnStart.addEventListener("click", () => this.handlers.onStartNew());
@@ -2519,6 +2840,23 @@
         this.showPauseModal(true, "Settings & Accessibility");
       });
       this.btnCredits.addEventListener("click", () => this.openCredits());
+      this.titleStudioBadge.addEventListener("click", () => this.handlers.onReplayIntro?.());
+      document.addEventListener("click", (ev) => {
+        const target = ev.target?.closest("button:not([disabled])");
+        if (target) this.handlers.onUiSound?.("click");
+      });
+      document.addEventListener(
+        "pointerenter",
+        (ev) => {
+          const target = ev.target?.closest(
+            ".btn-primary:not([disabled]), .btn-secondary:not([disabled]), .btn-ghost:not([disabled]), .gg-studio-pill"
+          );
+          if (target && !window.matchMedia?.("(pointer: coarse)").matches) {
+            this.handlers.onUiSound?.("hover");
+          }
+        },
+        true
+      );
       this.btnChart.addEventListener("click", () => this.openWorldChart());
       this.btnJournal.addEventListener("click", () => this.openJournal());
       this.btnCraft.addEventListener("click", () => this.openCraftAndRefuge());
@@ -2665,8 +3003,13 @@
       }
     }
     updateTitleControlHint() {
+      const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches || typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && window.innerWidth <= 900;
+      if (isTouch) {
+        this.titleControlsHint.textContent = "Touch Controls Ready \xB7 Tap Buttons to Move & Strike \xB7 Tap Dialogue to Advance";
+        return;
+      }
       const k = this.settings.keybindings;
-      this.titleControlsHint.textContent = `${formatKeyCode(k.left)}/${formatKeyCode(k.right)} Move \u2022 ${formatKeyCode(k.jump)} Jump \u2022 ${formatKeyCode(k.interact)} Use \u2022 L-Click/${formatKeyCode(k.spearLight)} Spear \u2022 R-Click/${formatKeyCode(k.dodge)} Dodge \u2022 ${formatKeyCode(k.flare)} Flare \u2022 ${formatKeyCode(k.resonance)} Resonance \u2022 ${formatKeyCode(k.chart)} Chart`;
+      this.titleControlsHint.textContent = `${formatKeyCode(k.left)}/${formatKeyCode(k.right)} Move \xB7 ${formatKeyCode(k.jump)} Jump \xB7 ${formatKeyCode(k.interact)} Interact \xB7 L-Click/${formatKeyCode(k.spearLight)} Spear \xB7 R-Click/${formatKeyCode(k.dodge)} Dodge \xB7 ${formatKeyCode(k.flare)} Flare \xB7 ${formatKeyCode(k.resonance)} Resonance \xB7 ${formatKeyCode(k.chart)} Chart`;
     }
     isSubModalOpen() {
       return !this.savesModal.classList.contains("hidden") || !this.chartModal.classList.contains("hidden") || !this.journalModal.classList.contains("hidden") || !this.craftModal.classList.contains("hidden") || !this.creditsModal.classList.contains("hidden") || !this.endingModal.classList.contains("hidden");
@@ -2713,8 +3056,18 @@
         this.navAssistPill.classList.add("hidden-ui");
       }
     }
-    setContinueAvailable(available) {
+    setContinueAvailable(available, save) {
       this.btnContinue.classList.toggle("hidden-ui", !available);
+      this.btnStart.classList.toggle("btn-primary", !available);
+      this.btnStart.classList.toggle("btn-secondary", available);
+      this.btnStart.textContent = available ? "Begin New Journey" : "Begin Journey";
+      if (available && save) {
+        const regionName = save.currentRegion === "vetravati_opening" ? "Chapter I \xB7 Vetravati" : REGIONS[save.currentRegion]?.name ?? save.currentRegion;
+        this.continueMeta.textContent = `Slot ${save.slotId} \xB7 ${regionName}`;
+        this.continueMeta.classList.remove("hidden-ui");
+      } else {
+        this.continueMeta.classList.add("hidden-ui");
+      }
     }
     setQuietFinaleMode(active) {
       this.uiLayer.classList.toggle("hidden-ui", active);
@@ -3178,6 +3531,7 @@
         <p class="chart-card-sub" style="text-align:center;font-style:italic;margin-bottom:10px;">
           PRALAYA \u2014 The World That Ended is an original fictional work inspired by the contemplative vision of Sage Markandeya in the Bhagavata Purana (Canto 12, Chapter 9).
         </p>
+        ${createGroveLockupHtml("ending")}
       </div>
       <div class="modal-footer">
         <div class="menu-stack">
@@ -3243,6 +3597,8 @@
       requestAnimationFrame(tick);
     }
     getActiveMenuContainer() {
+      const splash = document.getElementById("studio-splash");
+      if (splash && !splash.classList.contains("hidden-ui")) return null;
       const modals = [
         this.endingModal,
         this.savesModal,
@@ -9328,7 +9684,7 @@
           save: currentSave,
           onSaveProgress: (updated) => {
             currentSave = { ...currentSave, ...updated };
-            ui.setContinueAvailable(hasProgressInSave(currentSave));
+            ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
             persistSaveData(currentSave);
           },
           onScreenChange: (screen) => {
@@ -9451,7 +9807,7 @@
           currentSave = createDefaultSave(slotId);
           currentSave.settings = preservedSettings;
           await persistSaveData(currentSave);
-          ui.setContinueAvailable(false);
+          ui.setContinueAvailable(false, currentSave);
           activeSceneKey = "VetravatiScene";
           ui.setRegionMode(false);
           if (game.scene.isActive("RegionScene")) game.scene.stop("RegionScene");
@@ -9463,7 +9819,7 @@
             save: currentSave,
             onSaveProgress: (updated) => {
               currentSave = { ...currentSave, ...updated };
-              ui.setContinueAvailable(hasProgressInSave(currentSave));
+              ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
               persistSaveData(currentSave);
             },
             onScreenChange: (screen) => {
@@ -9479,7 +9835,7 @@
           vetravatiScene.updateSettings(save.settings);
           regionScene.updateSettings(save.settings);
           ui.syncSettingsInputs(save.settings);
-          ui.setContinueAvailable(hasExisting);
+          ui.setContinueAvailable(hasExisting, currentSave);
           if (recoveredFromBackup) {
             ui.showToast(`Slot ${slotId} recovered from backup save.`, 3.2);
           }
@@ -9490,8 +9846,17 @@
         await deleteSaveSlot(slotId);
         if (currentSave.slotId === slotId) {
           currentSave = createDefaultSave(slotId);
-          ui.setContinueAvailable(false);
+          ui.setContinueAvailable(false, currentSave);
         }
+      },
+      onUiSound: (kind) => {
+        audio.unlock();
+        audio.playUiSfx(kind);
+      },
+      onReplayIntro: () => {
+        audio.unlock();
+        ui.setTitleMenuEntering(true);
+        studioSplash.play(true);
       },
       onChooseEnding: (ending) => {
         currentSave.endingReached = ending;
@@ -9512,7 +9877,7 @@
       save: currentSave,
       onSaveProgress: (updated) => {
         currentSave = { ...currentSave, ...updated };
-        ui.setContinueAvailable(hasProgressInSave(currentSave));
+        ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
         persistSaveData(currentSave);
       },
       onScreenChange: (screen) => {
@@ -9534,7 +9899,7 @@
       getSave: () => currentSave,
       onSaveProgress: (updated) => {
         currentSave = updated;
-        ui.setContinueAvailable(hasProgressInSave(currentSave));
+        ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
         persistSaveData(currentSave);
       },
       onOpenChart: () => ui.openWorldChart(),
@@ -9633,6 +9998,25 @@
       }
     });
     setTouchGamepadMode("menu");
+    const studioSplash = new StudioSplashController("studio-splash", {
+      onPlayIntroChime: () => {
+        audio.unlock();
+        audio.playStudioIntro();
+      },
+      onBeginFadeToMenu: () => {
+        ui.setTitleMenuEntering(false);
+      },
+      onFinished: () => {
+        ui.setTitleMenuEntering(false);
+      }
+    });
+    const bootParams = new URLSearchParams(window.location.search);
+    if (bootParams.get("region") || bootParams.get("skipSplash") === "1") {
+      studioSplash.forceSkipImmediate();
+    } else {
+      ui.setTitleMenuEntering(true);
+      studioSplash.play(false);
+    }
     loadSaveData().then(({ save, hasExisting, recoveredFromBackup }) => {
       currentSave = save;
       audio.updateSettings(save.settings);
@@ -9640,7 +10024,7 @@
       vetravatiScene.updateSettings(save.settings);
       regionScene.updateSettings(save.settings);
       ui.syncSettingsInputs(save.settings);
-      ui.setContinueAvailable(hasExisting);
+      ui.setContinueAvailable(hasExisting, currentSave);
       if (recoveredFromBackup) {
         ui.showToast(`Save Slot ${save.slotId} recovered from backup.`, 3);
       }

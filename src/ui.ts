@@ -12,6 +12,7 @@ import type {
 } from './types';
 import { WEAPON_SPECS } from './weapons';
 import { lookupVoiceFileByText } from './voiceScript';
+import { createGroveLockupHtml } from './branding';
 import {
   ACTION_LABELS,
   DEFAULT_KEYBINDINGS,
@@ -52,6 +53,8 @@ export interface UIHandlers {
   onListSaveSlots: () => Promise<SaveSlotSummary[]>;
   onSelectSaveSlot: (slotId: 1 | 2 | 3, startFresh: boolean) => Promise<void>;
   onDeleteSaveSlot: (slotId: 1 | 2 | 3) => Promise<void>;
+  onUiSound?: (kind: 'hover' | 'click' | 'open') => void;
+  onReplayIntro?: () => void;
   getSave: () => SaveData;
 }
 
@@ -111,9 +114,13 @@ export class UIController {
 
   private btnStart = document.getElementById('btn-start')!;
   private btnContinue = document.getElementById('btn-continue')!;
+  private continueMeta = document.getElementById('continue-meta')!;
   private btnSaves = document.getElementById('btn-saves')!;
   private btnTitleSettings = document.getElementById('btn-title-settings')!;
   private btnCredits = document.getElementById('btn-credits')!;
+  private titleStudioBadge = document.getElementById('title-studio-badge')!;
+  private pauseStudioStamp = document.getElementById('pause-studio-stamp');
+  private creditsStudioSlot = document.getElementById('credits-studio-slot');
   private btnChart = document.getElementById('btn-chart')!;
   private btnJournal = document.getElementById('btn-journal')!;
   private btnCraft = document.getElementById('btn-craft')!;
@@ -158,9 +165,24 @@ export class UIController {
 
   constructor(initialSettings: AccessibilitySettings, private handlers: UIHandlers) {
     this.settings = { ...initialSettings, keybindings: { ...initialSettings.keybindings } };
+    this.initStudioBranding();
     this.syncSettingsInputs();
     this.bindEvents();
     this.startMenuGamepadLoop();
+  }
+
+  private initStudioBranding(): void {
+    this.titleStudioBadge.innerHTML = createGroveLockupHtml('title');
+    if (this.pauseStudioStamp) {
+      this.pauseStudioStamp.innerHTML = createGroveLockupHtml('pause');
+    }
+    if (this.creditsStudioSlot) {
+      this.creditsStudioSlot.innerHTML = createGroveLockupHtml('credits');
+    }
+  }
+
+  public setTitleMenuEntering(entering: boolean): void {
+    this.titleScreen.classList.toggle('menu-entering', entering);
   }
 
   private bindEvents(): void {
@@ -172,6 +194,25 @@ export class UIController {
       this.showPauseModal(true, 'Settings & Accessibility');
     });
     this.btnCredits.addEventListener('click', () => this.openCredits());
+    this.titleStudioBadge.addEventListener('click', () => this.handlers.onReplayIntro?.());
+
+    // Subtle tactile audio feedback on interactive menu & modal buttons
+    document.addEventListener('click', (ev) => {
+      const target = (ev.target as HTMLElement | null)?.closest('button:not([disabled])');
+      if (target) this.handlers.onUiSound?.('click');
+    });
+    document.addEventListener(
+      'pointerenter',
+      (ev) => {
+        const target = (ev.target as HTMLElement | null)?.closest(
+          '.btn-primary:not([disabled]), .btn-secondary:not([disabled]), .btn-ghost:not([disabled]), .gg-studio-pill'
+        );
+        if (target && !window.matchMedia?.('(pointer: coarse)').matches) {
+          this.handlers.onUiSound?.('hover');
+        }
+      },
+      true
+    );
 
     this.btnChart.addEventListener('click', () => this.openWorldChart());
     this.btnJournal.addEventListener('click', () => this.openJournal());
@@ -341,9 +382,17 @@ export class UIController {
   }
 
   private updateTitleControlHint(): void {
+    const isTouch =
+      (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && window.innerWidth <= 900);
+    if (isTouch) {
+      this.titleControlsHint.textContent =
+        'Touch Controls Ready · Tap Buttons to Move & Strike · Tap Dialogue to Advance';
+      return;
+    }
     const k = this.settings.keybindings;
     this.titleControlsHint.textContent =
-      `${formatKeyCode(k.left)}/${formatKeyCode(k.right)} Move • ${formatKeyCode(k.jump)} Jump • ${formatKeyCode(k.interact)} Use • L-Click/${formatKeyCode(k.spearLight)} Spear • R-Click/${formatKeyCode(k.dodge)} Dodge • ${formatKeyCode(k.flare)} Flare • ${formatKeyCode(k.resonance)} Resonance • ${formatKeyCode(k.chart)} Chart`;
+      `${formatKeyCode(k.left)}/${formatKeyCode(k.right)} Move · ${formatKeyCode(k.jump)} Jump · ${formatKeyCode(k.interact)} Interact · L-Click/${formatKeyCode(k.spearLight)} Spear · R-Click/${formatKeyCode(k.dodge)} Dodge · ${formatKeyCode(k.flare)} Flare · ${formatKeyCode(k.resonance)} Resonance · ${formatKeyCode(k.chart)} Chart`;
   }
 
   public isSubModalOpen(): boolean {
@@ -402,8 +451,22 @@ export class UIController {
     }
   }
 
-  public setContinueAvailable(available: boolean): void {
+  public setContinueAvailable(available: boolean, save?: SaveData): void {
     this.btnContinue.classList.toggle('hidden-ui', !available);
+    // Keep one unambiguous Hero CTA on the Home Screen
+    this.btnStart.classList.toggle('btn-primary', !available);
+    this.btnStart.classList.toggle('btn-secondary', available);
+    this.btnStart.textContent = available ? 'Begin New Journey' : 'Begin Journey';
+    if (available && save) {
+      const regionName =
+        save.currentRegion === 'vetravati_opening'
+          ? 'Chapter I · Vetravati'
+          : REGIONS[save.currentRegion]?.name ?? save.currentRegion;
+      this.continueMeta.textContent = `Slot ${save.slotId} · ${regionName}`;
+      this.continueMeta.classList.remove('hidden-ui');
+    } else {
+      this.continueMeta.classList.add('hidden-ui');
+    }
   }
 
   public setQuietFinaleMode(active: boolean): void {
@@ -1000,6 +1063,7 @@ export class UIController {
         <p class="chart-card-sub" style="text-align:center;font-style:italic;margin-bottom:10px;">
           PRALAYA — The World That Ended is an original fictional work inspired by the contemplative vision of Sage Markandeya in the Bhagavata Purana (Canto 12, Chapter 9).
         </p>
+        ${createGroveLockupHtml('ending')}
       </div>
       <div class="modal-footer">
         <div class="menu-stack">
@@ -1070,6 +1134,8 @@ export class UIController {
   }
 
   private getActiveMenuContainer(): HTMLElement | null {
+    const splash = document.getElementById('studio-splash');
+    if (splash && !splash.classList.contains('hidden-ui')) return null;
     const modals = [
       this.endingModal,
       this.savesModal,
