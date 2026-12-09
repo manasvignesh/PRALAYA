@@ -39,6 +39,7 @@ import {
   lookupVoiceFileByText,
 } from './.compiled/voiceScript.mjs';
 import { CinematicDirector } from './.compiled/cinematics.mjs';
+import { createGroveLockupHtml, createGroveTreeSvg } from './.compiled/branding.mjs';
 
 test('Tide cycle progresses deterministically through all four phases', () => {
   assert.equal(getTideState(0, 12).phase, 'low');
@@ -325,4 +326,16 @@ test('CinematicDirector sequences beats, supports skipping, and cleans up letter
   assert.equal(dir.skip(), true);
   assert.equal(completed, true);
   assert.equal(letterbox, false);
+});
+
+test('Grove Games vector branding renders animated tree SVG and all five placement lockups cleanly', () => {
+  const animSvg = createGroveTreeSvg('gg-tree-svg', true);
+  assert.ok(animSvg.includes('gg-tree-animated'));
+  assert.ok(animSvg.includes('--leaf-i:6'));
+  for (const variant of ['splash', 'title', 'pause', 'credits', 'ending']) {
+    const html = createGroveLockupHtml(variant);
+    assert.ok(html.includes('GROVE'), `Missing GROVE in ${variant}`);
+    assert.ok(html.includes('GAMES'), `Missing GAMES in ${variant}`);
+    assert.ok(html.includes('<svg'), `Missing tree emblem SVG in ${variant}`);
+  }
 });

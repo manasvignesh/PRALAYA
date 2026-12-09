@@ -1,4 +1,11 @@
 node_modules/
 tests/.compiled/
+deploy-web/
+release/
+android/app/src/main/assets/www/
+android/app/build/
+android/build/
+android/.gradle/
+android/pralaya-release.jks
 .DS_Store
 Thumbs.db

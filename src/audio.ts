@@ -347,6 +347,68 @@ export class AudioManager {
     }
   }
 
+  /**
+   * Signature Grove Games organic studio intro motif:
+   * soft cedar tap followed by a warm resonant G–D–B–A natural chord.
+   */
+  public playStudioIntro(): void {
+    if (!this.unlocked || this.settings.muted || !this.ctx) return;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    const now = this.ctx.currentTime;
+    const baseVol = Math.max(0.02, Math.min(0.14, this.settings.sfxVolume * 0.12));
+
+    // Gentle wooden root pulse
+    const tap = this.ctx.createOscillator();
+    const tapGain = this.ctx.createGain();
+    tap.type = 'triangle';
+    tap.frequency.setValueAtTime(146.83, now);
+    tap.frequency.exponentialRampToValueAtTime(98.0, now + 0.14);
+    tapGain.gain.setValueAtTime(0.001, now);
+    tapGain.gain.exponentialRampToValueAtTime(baseVol * 0.75, now + 0.015);
+    tapGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.24);
+    tap.connect(tapGain);
+    tapGain.connect(this.ctx.destination);
+    tap.start(now);
+    tap.stop(now + 0.26);
+
+    // Unfolding organic canopy triad (D4 -> G4 -> B4 -> A4 gentle bell-flute sustain)
+    const notes = [
+      { f: 293.66, t: 0.16, d: 1.5, type: 'sine' as OscillatorType, scale: 0.68 },
+      { f: 392.0, t: 0.34, d: 1.6, type: 'sine' as OscillatorType, scale: 0.72 },
+      { f: 493.88, t: 0.56, d: 1.7, type: 'triangle' as OscillatorType, scale: 0.44 },
+      { f: 440.0, t: 0.86, d: 1.85, type: 'sine' as OscillatorType, scale: 0.56 },
+    ];
+    for (const n of notes) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = n.type;
+      osc.frequency.setValueAtTime(n.f, now + n.t);
+      g.gain.setValueAtTime(0.0008, now + n.t);
+      g.gain.exponentialRampToValueAtTime(baseVol * n.scale, now + n.t + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0004, now + n.t + n.d);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.d + 0.05);
+    }
+  }
+
+  /** Restrained tactile wood/copper UI interaction feedback */
+  public playUiSfx(kind: 'hover' | 'click' | 'open'): void {
+    if (!this.unlocked || this.settings.muted || !this.ctx) return;
+    if (kind === 'hover') {
+      this.playTone(460, 0.045, 'triangle', 0.035);
+    } else if (kind === 'open') {
+      this.playTone(392, 0.09, 'sine', 0.065);
+      setTimeout(() => this.playTone(587.33, 0.12, 'sine', 0.05), 45);
+    } else {
+      this.playTone(320, 0.06, 'triangle', 0.07);
+      this.playTone(640, 0.09, 'sine', 0.045);
+    }
+  }
+
   private playTone(freq: number, durSec: number, type: OscillatorType, maxGain: number): void {
     if (!this.ctx || this.settings.muted) return;
     const now = this.ctx.currentTime;

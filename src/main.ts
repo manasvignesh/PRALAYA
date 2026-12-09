@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { AudioManager } from './audio';
+import { StudioSplashController } from './branding';
+import { TouchControlsController, loadTouchModePreference } from './touchControls';
 import { UIController } from './ui';
 import { VoiceManager } from './voiceSystem';
 import {
@@ -13,7 +15,7 @@ import {
   setActiveSlotId,
   setTouchGamepadMode,
 } from './platform';
-import { canAffordCost, createDefaultSave, getBestWeaponTier, hasProgressInSave } from './gameRules';
+import { canAffordCost, createDefaultSave, DEFAULT_KEYBINDINGS, getBestWeaponTier, hasProgressInSave } from './gameRules';
 import { VetravatiScene } from './scenes/VetravatiScene';
 import { RegionScene } from './scenes/RegionScene';
 import { OceanVoyageScene } from './scenes/OceanVoyageScene';
@@ -37,6 +39,7 @@ async function boot(): Promise<void> {
   let game!: Phaser.Game;
   let vetravatiCreated = false;
   let pendingPreviewRegion: Exclude<RegionId, 'vetravati_opening'> | null = null;
+  let touchControls: TouchControlsController | null = null;
 
   const travelToRegion = (regionId: Exclude<RegionId, 'vetravati_opening'>) => {
     audio.unlock();
@@ -101,9 +104,9 @@ async function boot(): Promise<void> {
         ui,
         voice,
         save: currentSave,
-        onSaveProgress: (updated) => {
+          onSaveProgress: (updated) => {
           currentSave = { ...currentSave, ...updated };
-          ui.setContinueAvailable(hasProgressInSave(currentSave));
+          ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
           persistSaveData(currentSave);
         },
         onScreenChange: (screen) => {
@@ -231,7 +234,7 @@ async function boot(): Promise<void> {
         currentSave = createDefaultSave(slotId);
         currentSave.settings = preservedSettings;
         await persistSaveData(currentSave);
-        ui.setContinueAvailable(false);
+        ui.setContinueAvailable(false, currentSave);
         activeSceneKey = 'VetravatiScene';
         ui.setRegionMode(false);
         if (game.scene.isActive('RegionScene')) game.scene.stop('RegionScene');
@@ -243,7 +246,7 @@ async function boot(): Promise<void> {
           save: currentSave,
           onSaveProgress: (updated) => {
             currentSave = { ...currentSave, ...updated };
-            ui.setContinueAvailable(hasProgressInSave(currentSave));
+            ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
             persistSaveData(currentSave);
           },
           onScreenChange: (screen) => {
@@ -259,7 +262,7 @@ async function boot(): Promise<void> {
         vetravatiScene.updateSettings(save.settings);
         regionScene.updateSettings(save.settings);
         ui.syncSettingsInputs(save.settings);
-        ui.setContinueAvailable(hasExisting);
+        ui.setContinueAvailable(hasExisting, currentSave);
         if (recoveredFromBackup) {
           ui.showToast(`Slot ${slotId} recovered from backup save.`, 3.2);
         }
@@ -270,8 +273,24 @@ async function boot(): Promise<void> {
       await deleteSaveSlot(slotId);
       if (currentSave.slotId === slotId) {
         currentSave = createDefaultSave(slotId);
-        ui.setContinueAvailable(false);
+        ui.setContinueAvailable(false, currentSave);
       }
+    },
+    onUiSound: (kind) => {
+      audio.unlock();
+      audio.playUiSfx(kind);
+    },
+    onReplayIntro: () => {
+      audio.unlock();
+      ui.setTitleMenuEntering(true);
+      studioSplash.play(true);
+    },
+    onTouchModeChange: (mode) => {
+      touchControls?.setModeSetting(mode);
+    },
+    getTouchMode: () => touchControls?.getModeSetting() ?? loadTouchModePreference(),
+    onInteractPromptTap: () => {
+      touchControls?.triggerTapAction('interact');
     },
     onChooseEnding: (ending: Exclude<EndingType, null>) => {
       currentSave.endingReached = ending;
@@ -293,7 +312,7 @@ async function boot(): Promise<void> {
     save: currentSave,
     onSaveProgress: (updated) => {
       currentSave = { ...currentSave, ...updated };
-      ui.setContinueAvailable(hasProgressInSave(currentSave));
+      ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
       persistSaveData(currentSave);
     },
     onScreenChange: (screen) => {
@@ -316,7 +335,7 @@ async function boot(): Promise<void> {
     getSave: () => currentSave,
     onSaveProgress: (updated) => {
       currentSave = updated;
-      ui.setContinueAvailable(hasProgressInSave(currentSave));
+      ui.setContinueAvailable(hasProgressInSave(currentSave), currentSave);
       persistSaveData(currentSave);
     },
     onOpenChart: () => ui.openWorldChart(),
@@ -421,6 +440,27 @@ async function boot(): Promise<void> {
 
   setTouchGamepadMode('menu');
 
+  const studioSplash = new StudioSplashController('studio-splash', {
+    onPlayIntroChime: () => {
+      audio.unlock();
+      audio.playStudioIntro();
+    },
+    onBeginFadeToMenu: () => {
+      ui.setTitleMenuEntering(false);
+    },
+    onFinished: () => {
+      ui.setTitleMenuEntering(false);
+    },
+  });
+
+  const bootParams = new URLSearchParams(window.location.search);
+  if (bootParams.get('region') || bootParams.get('skipSplash') === '1') {
+    studioSplash.forceSkipImmediate();
+  } else {
+    ui.setTitleMenuEntering(true);
+    studioSplash.play(false);
+  }
+
   loadSaveData().then(({ save, hasExisting, recoveredFromBackup }) => {
     currentSave = save;
     audio.updateSettings(save.settings);
@@ -428,7 +468,7 @@ async function boot(): Promise<void> {
     vetravatiScene.updateSettings(save.settings);
     regionScene.updateSettings(save.settings);
     ui.syncSettingsInputs(save.settings);
-    ui.setContinueAvailable(hasExisting);
+    ui.setContinueAvailable(hasExisting, currentSave);
     if (recoveredFromBackup) {
       ui.showToast(`Save Slot ${save.slotId} recovered from backup.`, 3.0);
     }
@@ -470,6 +510,47 @@ async function boot(): Promise<void> {
   };
   window.addEventListener('pointerdown', unlockOnce);
   window.addEventListener('keydown', unlockOnce);
+
+  // Offline Virtual Touch Controls (Android APK & mobile touchscreens)
+  touchControls = new TouchControlsController('touch-controls', {
+    isGameplayVisible: () => {
+      const splash = document.getElementById('studio-splash');
+      const title = document.getElementById('title-screen');
+      const uiLayer = document.getElementById('ui-layer');
+      const dialogue = document.getElementById('dialogue-box');
+      if (!uiLayer || uiLayer.classList.contains('hidden-ui')) return false;
+      if (splash && !splash.classList.contains('hidden-ui')) return false;
+      if (title && !title.classList.contains('hidden')) return false;
+      if (dialogue && !dialogue.classList.contains('hidden')) return false;
+      if (ui.isSubModalOpen()) return false;
+      const pauseModal = document.getElementById('pause-modal');
+      if (pauseModal && !pauseModal.classList.contains('hidden')) return false;
+      const titleReveal = document.getElementById('title-reveal');
+      if (titleReveal && !titleReveal.classList.contains('hidden')) return false;
+      return true;
+    },
+    getBindingCode: (action) =>
+      action === 'sprint' ? 'ShiftLeft' : currentSave.settings.keybindings?.[action] || DEFAULT_KEYBINDINGS[action],
+  });
+  const obs = new MutationObserver(() => touchControls?.syncVisibility());
+  for (const id of [
+    'studio-splash',
+    'title-screen',
+    'ui-layer',
+    'dialogue-box',
+    'pause-modal',
+    'saves-modal',
+    'chart-modal',
+    'journal-modal',
+    'craft-modal',
+    'credits-modal',
+    'ending-modal',
+    'title-reveal',
+  ]) {
+    const el = document.getElementById(id);
+    if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
+  }
+  touchControls.syncVisibility();
 }
 
 boot();

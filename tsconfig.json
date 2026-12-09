@@ -6,9 +6,8 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "baseUrl": ".",
     "paths": {
-      "phaser": ["vendor/phaser.d.ts"]
+      "phaser": ["./vendor/phaser.d.ts"]
     },
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },

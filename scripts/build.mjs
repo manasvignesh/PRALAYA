@@ -10,12 +10,13 @@ fs.writeFileSync(shimPath, 'module.exports = globalThis.Phaser;\n', 'utf8');
 
 try {
   const isWin = process.platform === 'win32';
-  const npxCmd = isWin ? 'npx.cmd' : 'npx';
+  const localEsbuild = path.join(root, 'node_modules', '.bin', isWin ? 'esbuild.cmd' : 'esbuild');
+  const cmd = fs.existsSync(localEsbuild) ? localEsbuild : isWin ? 'npx.cmd' : 'npx';
+  const baseArgs = fs.existsSync(localEsbuild) ? [] : ['--no-install', 'esbuild'];
   execFileSync(
-    npxCmd,
+    cmd,
     [
-      '--no-install',
-      'esbuild',
+      ...baseArgs,
       'src/main.ts',
       '--bundle',
       '--format=iife',

@@ -1,0 +1,19 @@
+{
+  "name": "PRALAYA — The World That Ended",
+  "short_name": "PRALAYA",
+  "description": "Ananta Desha 2D pixel-art adventure by Grove Games.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#080a08",
+  "theme_color": "#080a08",
+  "icons": [
+    {
+      "src": "assets/brand/app_icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

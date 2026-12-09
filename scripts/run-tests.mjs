@@ -7,7 +7,9 @@ const outDir = path.join(root, 'tests', '.compiled');
 fs.mkdirSync(outDir, { recursive: true });
 
 const isWin = process.platform === 'win32';
-const npxCmd = isWin ? 'npx.cmd' : 'npx';
+const localEsbuild = path.join(root, 'node_modules', '.bin', isWin ? 'esbuild.cmd' : 'esbuild');
+const cmd = fs.existsSync(localEsbuild) ? localEsbuild : isWin ? 'npx.cmd' : 'npx';
+const baseArgs = fs.existsSync(localEsbuild) ? [] : ['--no-install', 'esbuild'];
 
 for (const mod of [
   'gameRules',
@@ -18,12 +20,12 @@ for (const mod of [
   'voiceSystem',
   'voiceScript',
   'cinematics',
+  'branding',
 ]) {
   execFileSync(
-    npxCmd,
+    cmd,
     [
-      '--no-install',
-      'esbuild',
+      ...baseArgs,
       `src/${mod}.ts`,
       '--bundle',
       '--format=esm',

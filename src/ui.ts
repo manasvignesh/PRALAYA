@@ -12,6 +12,7 @@ import type {
 } from './types';
 import { WEAPON_SPECS } from './weapons';
 import { lookupVoiceFileByText } from './voiceScript';
+import { createGroveLockupHtml } from './branding';
 import {
   ACTION_LABELS,
   DEFAULT_KEYBINDINGS,
@@ -52,6 +53,11 @@ export interface UIHandlers {
   onListSaveSlots: () => Promise<SaveSlotSummary[]>;
   onSelectSaveSlot: (slotId: 1 | 2 | 3, startFresh: boolean) => Promise<void>;
   onDeleteSaveSlot: (slotId: 1 | 2 | 3) => Promise<void>;
+  onUiSound?: (kind: 'hover' | 'click' | 'open') => void;
+  onReplayIntro?: () => void;
+  onTouchModeChange?: (mode: 'auto' | 'on' | 'off') => void;
+  getTouchMode?: () => 'auto' | 'on' | 'off';
+  onInteractPromptTap?: () => void;
   getSave: () => SaveData;
 }
 
@@ -111,12 +117,17 @@ export class UIController {
 
   private btnStart = document.getElementById('btn-start')!;
   private btnContinue = document.getElementById('btn-continue')!;
+  private continueMeta = document.getElementById('continue-meta')!;
   private btnSaves = document.getElementById('btn-saves')!;
   private btnTitleSettings = document.getElementById('btn-title-settings')!;
   private btnCredits = document.getElementById('btn-credits')!;
+  private titleStudioBadge = document.getElementById('title-studio-badge')!;
+  private pauseStudioStamp = document.getElementById('pause-studio-stamp');
+  private creditsStudioSlot = document.getElementById('credits-studio-slot');
   private btnChart = document.getElementById('btn-chart')!;
   private btnJournal = document.getElementById('btn-journal')!;
   private btnCraft = document.getElementById('btn-craft')!;
+  private btnFullscreen = document.getElementById('btn-fullscreen');
   private btnMute = document.getElementById('btn-mute')!;
   private btnPause = document.getElementById('btn-pause')!;
   private btnResume = document.getElementById('btn-resume')!;
@@ -146,6 +157,7 @@ export class UIController {
   private optNavAssist = document.getElementById('opt-nav-assist') as HTMLInputElement;
   private optTiming = document.getElementById('opt-timing') as HTMLInputElement;
   private optSprintHold = document.getElementById('opt-sprint-hold') as HTMLInputElement;
+  private optTouchPad = document.getElementById('opt-touch-pad') as HTMLSelectElement | null;
 
   private settings: AccessibilitySettings;
   private toastTimer = 0;
@@ -158,9 +170,24 @@ export class UIController {
 
   constructor(initialSettings: AccessibilitySettings, private handlers: UIHandlers) {
     this.settings = { ...initialSettings, keybindings: { ...initialSettings.keybindings } };
+    this.initStudioBranding();
     this.syncSettingsInputs();
     this.bindEvents();
     this.startMenuGamepadLoop();
+  }
+
+  private initStudioBranding(): void {
+    this.titleStudioBadge.innerHTML = createGroveLockupHtml('title');
+    if (this.pauseStudioStamp) {
+      this.pauseStudioStamp.innerHTML = createGroveLockupHtml('pause');
+    }
+    if (this.creditsStudioSlot) {
+      this.creditsStudioSlot.innerHTML = createGroveLockupHtml('credits');
+    }
+  }
+
+  public setTitleMenuEntering(entering: boolean): void {
+    this.titleScreen.classList.toggle('menu-entering', entering);
   }
 
   private bindEvents(): void {
@@ -172,10 +199,44 @@ export class UIController {
       this.showPauseModal(true, 'Settings & Accessibility');
     });
     this.btnCredits.addEventListener('click', () => this.openCredits());
+    this.titleStudioBadge.addEventListener('click', () => this.handlers.onReplayIntro?.());
+
+    // Subtle tactile audio feedback on interactive menu & modal buttons
+    document.addEventListener('click', (ev) => {
+      const target = (ev.target as HTMLElement | null)?.closest('button:not([disabled])');
+      if (target) this.handlers.onUiSound?.('click');
+    });
+    document.addEventListener(
+      'pointerenter',
+      (ev) => {
+        const target = (ev.target as HTMLElement | null)?.closest(
+          '.btn-primary:not([disabled]), .btn-secondary:not([disabled]), .btn-ghost:not([disabled]), .gg-studio-pill'
+        );
+        if (target && !window.matchMedia?.('(pointer: coarse)').matches) {
+          this.handlers.onUiSound?.('hover');
+        }
+      },
+      true
+    );
 
     this.btnChart.addEventListener('click', () => this.openWorldChart());
     this.btnJournal.addEventListener('click', () => this.openJournal());
     this.btnCraft.addEventListener('click', () => this.openCraftAndRefuge());
+    if (this.btnFullscreen && typeof document.documentElement.requestFullscreen === 'function' && !/PralayaAndroid/i.test(navigator.userAgent)) {
+      this.btnFullscreen.classList.remove('hidden-ui');
+      this.btnFullscreen.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      });
+    }
+    this.interactPrompt.addEventListener('click', () => {
+      if (!this.interactPrompt.classList.contains('hidden')) {
+        this.handlers.onInteractPromptTap?.();
+      }
+    });
     this.btnSavesClose.addEventListener('click', () => this.savesModal.classList.add('hidden'));
     this.btnChartClose.addEventListener('click', () => this.chartModal.classList.add('hidden'));
     this.btnJournalClose.addEventListener('click', () => this.journalModal.classList.add('hidden'));
@@ -271,6 +332,10 @@ export class UIController {
     this.optNavAssist.addEventListener('change', emitSettings);
     this.optTiming.addEventListener('change', emitSettings);
     this.optSprintHold.addEventListener('change', emitSettings);
+    this.optTouchPad?.addEventListener('change', () => {
+      const val = (this.optTouchPad?.value as 'auto' | 'on' | 'off') || 'auto';
+      this.handlers.onTouchModeChange?.(val);
+    });
 
     // Key capture for remapping + Escape to close active sub-modals
     window.addEventListener('keydown', (ev) => {
@@ -341,9 +406,17 @@ export class UIController {
   }
 
   private updateTitleControlHint(): void {
+    const isTouch =
+      (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 && window.innerWidth <= 900);
+    if (isTouch) {
+      this.titleControlsHint.textContent =
+        'Touch Controls Ready · Tap Buttons to Move & Strike · Tap Dialogue to Advance';
+      return;
+    }
     const k = this.settings.keybindings;
     this.titleControlsHint.textContent =
-      `${formatKeyCode(k.left)}/${formatKeyCode(k.right)} Move • ${formatKeyCode(k.jump)} Jump • ${formatKeyCode(k.interact)} Use • L-Click/${formatKeyCode(k.spearLight)} Spear • R-Click/${formatKeyCode(k.dodge)} Dodge • ${formatKeyCode(k.flare)} Flare • ${formatKeyCode(k.resonance)} Resonance • ${formatKeyCode(k.chart)} Chart`;
+      `${formatKeyCode(k.left)}/${formatKeyCode(k.right)} Move · ${formatKeyCode(k.jump)} Jump · ${formatKeyCode(k.interact)} Interact · L-Click/${formatKeyCode(k.spearLight)} Spear · R-Click/${formatKeyCode(k.dodge)} Dodge · ${formatKeyCode(k.flare)} Flare · ${formatKeyCode(k.resonance)} Resonance · ${formatKeyCode(k.chart)} Chart`;
   }
 
   public isSubModalOpen(): boolean {
@@ -386,6 +459,9 @@ export class UIController {
     this.optNavAssist.checked = this.settings.navigationAssist;
     this.optTiming.checked = this.settings.simplifiedTiming;
     this.optSprintHold.checked = this.settings.holdToSprint;
+    if (this.optTouchPad && this.handlers.getTouchMode) {
+      this.optTouchPad.value = this.handlers.getTouchMode();
+    }
     this.btnMute.textContent = this.settings.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
     this.renderKeybindGrid();
     this.updateTitleControlHint();
@@ -402,8 +478,22 @@ export class UIController {
     }
   }
 
-  public setContinueAvailable(available: boolean): void {
+  public setContinueAvailable(available: boolean, save?: SaveData): void {
     this.btnContinue.classList.toggle('hidden-ui', !available);
+    // Keep one unambiguous Hero CTA on the Home Screen
+    this.btnStart.classList.toggle('btn-primary', !available);
+    this.btnStart.classList.toggle('btn-secondary', available);
+    this.btnStart.textContent = available ? 'Begin New Journey' : 'Begin Journey';
+    if (available && save) {
+      const regionName =
+        save.currentRegion === 'vetravati_opening'
+          ? 'Chapter I · Vetravati'
+          : REGIONS[save.currentRegion]?.name ?? save.currentRegion;
+      this.continueMeta.textContent = `Slot ${save.slotId} · ${regionName}`;
+      this.continueMeta.classList.remove('hidden-ui');
+    } else {
+      this.continueMeta.classList.add('hidden-ui');
+    }
   }
 
   public setQuietFinaleMode(active: boolean): void {
@@ -1000,6 +1090,7 @@ export class UIController {
         <p class="chart-card-sub" style="text-align:center;font-style:italic;margin-bottom:10px;">
           PRALAYA — The World That Ended is an original fictional work inspired by the contemplative vision of Sage Markandeya in the Bhagavata Purana (Canto 12, Chapter 9).
         </p>
+        ${createGroveLockupHtml('ending')}
       </div>
       <div class="modal-footer">
         <div class="menu-stack">
@@ -1070,6 +1161,8 @@ export class UIController {
   }
 
   private getActiveMenuContainer(): HTMLElement | null {
+    const splash = document.getElementById('studio-splash');
+    if (splash && !splash.classList.contains('hidden-ui')) return null;
     const modals = [
       this.endingModal,
       this.savesModal,
