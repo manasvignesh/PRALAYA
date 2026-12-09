@@ -1,4 +1,5 @@
 import type { DialogueLine } from './types';
+import { voicedLine } from './voiceScript';
 
 export interface PlatformDef {
   id: string;
@@ -123,6 +124,19 @@ export const WATER_ZONES: WaterZoneDef[] = [
 
 export const NPCS: NpcDef[] = [
   {
+    id: 'devaki_morning_meet',
+    name: 'Devaki',
+    spriteKey: 'devaki',
+    x: 245,
+    y: 276,
+    flipX: true,
+    dialogueMorning: [
+      voicedLine('vo_op_devaki_welcome'),
+      voicedLine('vo_op_ila_reply'),
+      voicedLine('vo_op_devaki_tease'),
+    ],
+  },
+  {
     id: 'artisan_market',
     name: 'Kashi the Potter',
     spriteKey: 'villager',
@@ -130,11 +144,23 @@ export const NPCS: NpcDef[] = [
     y: 288,
     flipX: true,
     dialogueMorning: [
-      { speaker: 'Kashi the Potter', text: 'Good morning, Ila! The festival lanterns are nearly strung. Did you see the canal fish jumping in the dry stone gutter?' },
-      { speaker: 'Ila', text: 'In a dry gutter? That makes no sense... Devaki is inspecting the stepped reservoir. I should hurry east.' },
+      voicedLine('vo_op_kashi_morning'),
+      { speaker: 'Ila', text: 'Fish in a dry gutter, upside-down reflections... I had better repair the workshop mooring rope and catch up with Devaki at the reservoir.' },
     ],
     dialogueDeluge: [
-      { speaker: 'Kashi the Potter', text: 'The wells are overflowing! Head for the high arches and the eastern ferry!' },
+      { speaker: 'Kashi the Potter', text: 'The wells are overflowing from underneath! Head for the high viaduct arches and the eastern ferry!' },
+    ],
+  },
+  {
+    id: 'child_well',
+    name: 'Child by the Well',
+    spriteKey: 'villager',
+    x: 845,
+    y: 288,
+    flipX: false,
+    dialogueMorning: [voicedLine('vo_op_dream_child')],
+    dialogueDeluge: [
+      { speaker: 'Child by the Well', text: 'Ila! My parents ran toward the east boat quay!' },
     ],
   },
   {
@@ -145,10 +171,24 @@ export const NPCS: NpcDef[] = [
     y: 284,
     flipX: false,
     dialogueMorning: [
-      { speaker: 'Maran the Ropemaker', text: 'The mooring line by the east bollard snapped in the night. With your surveyor knots, you can lash it back in no time.' },
+      { speaker: 'Maran the Ropemaker', text: 'The mooring line by the east bollard snapped before sunrise—with zero tension on it. Lash it back with your surveyor knots, Ila, and take care near the weir.' },
     ],
     dialogueDeluge: [
       { speaker: 'Maran the Ropemaker', text: 'Ila! The eastern ferry is still afloat—go!' },
+    ],
+  },
+  {
+    id: 'weaver_meera',
+    name: 'Meera the Festival Weaver',
+    spriteKey: 'villager',
+    x: 1965,
+    y: 278,
+    flipX: true,
+    dialogueMorning: [
+      { speaker: 'Meera', text: 'I hung the saffron cloths before dawn, yet every bird in the river marsh rose together and flew east out over open sea. Have you ever seen them abandon festival grain?' },
+    ],
+    dialogueDeluge: [
+      { speaker: 'Meera', text: 'Run east! Don’t look back at the lower terraces!' },
     ],
   },
   {
@@ -159,15 +199,14 @@ export const NPCS: NpcDef[] = [
     y: 266,
     flipX: true,
     dialogueMorning: [
-      { speaker: 'Devaki', text: 'There you are, Ila. Listen closely—the stepped reservoir is drawing water backwards, against the river current.' },
+      voicedLine('vo_op_reservoir_reverse'),
       { speaker: 'Devaki', text: 'Climb to the copper sluice wheel on the center island and open the Water Gate. Then inspect the Celestial Dial on the eastern terrace.' },
       { speaker: 'Ila', text: 'Understood, Devaki. I will check the gate and the dial right away.' },
     ],
     dialogueDeluge: [
-      { speaker: 'Devaki', text: 'Ila! The whole basin is rising from beneath the earth—this is no ordinary flood!' },
-      { speaker: 'Devaki', text: 'Take the canal ferry at the eastern quay and guide the survivors to open water. I am going back for the families on the lower steps!' },
-      { speaker: 'Ila', text: 'Devaki, wait—come with me! You cannot stay down there!' },
-      { speaker: 'Devaki', text: 'Read the currents, Ila. Hold your course. Every ending remembers a beginning... Now go!' },
+      voicedLine('vo_op_deluge_farewell'),
+      voicedLine('vo_op_ila_protest'),
+      voicedLine('vo_op_devaki_last'),
     ],
   },
 ];

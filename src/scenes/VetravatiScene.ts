@@ -19,6 +19,9 @@ import { setTouchGamepadMode } from '../platform';
 import { InputTracker, type PolledInput } from '../input';
 import { getDifficultyModifiers } from '../gameRules';
 import { drawEnhancedWater, drawPlatformArchitecture, ensurePixelArtTextures } from '../artRenderer';
+import type { VoiceManager } from '../voiceSystem';
+import { voicedLine } from '../voiceScript';
+import { REGION_NARRATIVE_TRIGGERS } from '../narrativeEvents';
 
 const ILA_SCALE = 0.155; // ~38px tall in 640x360 pixel-art world
 const NPC_SCALE = 0.16;
@@ -58,6 +61,7 @@ interface StarDot {
 export interface VetravatiSceneDeps {
   audio: AudioManager;
   ui: UIController;
+  voice?: VoiceManager;
   save: SaveData;
   onSaveProgress: (save: SaveData) => void;
   onScreenChange: (screen: 'title' | 'playing' | 'paused' | 'reveal') => void;
@@ -82,6 +86,7 @@ export class VetravatiScene extends Phaser.Scene {
   private waterGateSprite!: Phaser.GameObjects.Sprite;
   private dialSprite!: Phaser.GameObjects.Sprite;
   private boatSprite!: Phaser.GameObjects.Sprite;
+  private spearSprite!: Phaser.GameObjects.Sprite;
   private repairedRopeVisual!: Phaser.GameObjects.Graphics;
 
   // Player state
@@ -347,6 +352,10 @@ export class VetravatiScene extends Phaser.Scene {
       drawPlatformArchitecture(supportGraphics, def, NORMAL_WATER_Y);
     }
 
+    const devMorning = this.npcs.get('devaki_morning_meet');
+    if (devMorning) {
+      devMorning.sprite.setVisible(this.phase === 'morning' && !this.ropeRepaired);
+    }
     this.drawClimbables();
   }
 
@@ -429,7 +438,7 @@ export class VetravatiScene extends Phaser.Scene {
       const sp = this.add
         .sprite(def.x, def.y, def.spriteKey)
         .setOrigin(0.5, 1)
-        .setScale(NPC_SCALE)
+        .setScale(def.id === 'child_well' ? 0.115 : NPC_SCALE)
         .setFlipX(Boolean(def.flipX))
         .setDepth(8);
       this.npcs.set(def.id, { sprite: sp, x: def.x, y: def.y });
@@ -496,6 +505,12 @@ export class VetravatiScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setScale(ILA_SCALE)
       .setDepth(10);
+    // Boatwright spear carried diagonally across Ila's back as a physical prop
+    this.spearSprite = this.add
+      .sprite(this.px, this.py - 18, 'px_spear')
+      .setOrigin(0.35, 0.5)
+      .setScale(0.9)
+      .setDepth(9.5);
 
     // Water surface + underwater volume overlay
     this.waterGraphics = this.add.graphics().setDepth(14);
@@ -601,6 +616,7 @@ export class VetravatiScene extends Phaser.Scene {
   public setPaused(paused: boolean): void {
     if (!this.isPlaying) return;
     this.isPaused = paused;
+    this.deps.voice?.setPaused(paused);
     this.deps.ui.showPauseModal(paused, 'Paused');
     this.deps.onScreenChange(paused ? 'paused' : 'playing');
     setTouchGamepadMode(paused ? 'menu' : this.mode === 'boat' ? 'boat' : 'play');
@@ -628,9 +644,11 @@ export class VetravatiScene extends Phaser.Scene {
     if (this.dialogueQueue.length > 0) {
       const next = this.dialogueQueue.shift()!;
       this.deps.ui.showDialogue(next);
+      this.deps.voice?.playLine(next);
     } else {
       this.dialogueActive = false;
       this.deps.ui.hideDialogue();
+      this.deps.voice?.stop();
       const cb = this.onDialogueDone;
       this.onDialogueDone = null;
       if (cb) cb();
@@ -645,6 +663,7 @@ export class VetravatiScene extends Phaser.Scene {
     this.vx = 0;
     const first = this.dialogueQueue.shift()!;
     this.deps.ui.showDialogue(first);
+    this.deps.voice?.playLine(first);
     this.deps.audio.playSfx('chime', 0.04, 0.4);
   }
 
@@ -696,6 +715,10 @@ export class VetravatiScene extends Phaser.Scene {
       dev.sprite.setPosition(dev.x, dev.y);
     }
 
+    const devMorning = this.npcs.get('devaki_morning_meet');
+    if (devMorning) {
+      devMorning.sprite.setVisible(this.phase === 'morning' && !this.ropeRepaired);
+    }
     this.drawClimbables();
     this.player.setPosition(this.px, this.py);
     this.cameras.main.centerOn(this.px + 60, this.py - 30);
@@ -704,7 +727,7 @@ export class VetravatiScene extends Phaser.Scene {
   public getSaveSnapshot(): SaveData {
     return {
       ...this.deps.save,
-      schemaVersion: 2,
+      schemaVersion: 4,
       currentRegion: 'vetravati_opening',
       phase: this.phase,
       checkpointX: Math.round(this.px),
@@ -773,6 +796,7 @@ export class VetravatiScene extends Phaser.Scene {
     this.updateCollapsiblePlatforms(dt);
     this.updatePlayer(dt, input);
     this.updateBoatPhysics(dt, input);
+    this.checkNarrativeBeats();
     this.updateInteractables(input.interactJust);
     this.updateCamera(dt);
     this.updateAmbientEntities(dt);
@@ -797,16 +821,46 @@ export class VetravatiScene extends Phaser.Scene {
     const targetRain = this.phase === 'deluge' || this.phase === 'escaping' ? 1 : this.phase === 'open_ocean' ? 0.22 : 0;
     this.rainIntensity = Phaser.Math.Linear(this.rainIntensity, targetRain, dt * 0.7);
 
-    // Trigger quiet title reveal once Ila sails out into the open ocean
+    // Sync Boatwright Spear slung physically across Ila's back
+    if (this.spearSprite) {
+      const dir = this.facing >= 0 ? 1 : -1;
+      const inBoat = this.mode === 'boat';
+      this.spearSprite
+        .setPosition(Math.round(this.px - dir * 2), Math.round(inBoat ? this.boatY - 22 : this.py - 18))
+        .setFlipX(dir < 0)
+        .setAngle(dir > 0 ? -52 : 52)
+        .setVisible(!this.revealTriggered);
+    }
+
+    // Trigger restrained letterbox pull-back as Vetravati recedes
+    if (this.mode === 'boat' && !this.revealTriggered && this.boatX >= 3980) {
+      this.deps.ui.setLetterbox(true);
+    }
     if (this.mode === 'boat' && !this.revealTriggered && this.boatX >= 4220) {
       this.revealTriggered = true;
       this.phase = 'open_ocean';
+      this.deps.voice?.stop();
       this.deps.audio.fadeMusicOut(2600);
       this.deps.audio.playSfx('chime', 0, 0.55);
       this.deps.onSaveProgress(this.getSaveSnapshot());
       this.deps.onScreenChange('reveal');
       setTouchGamepadMode('menu');
+      this.deps.ui.setLetterbox(false);
       this.deps.ui.showTitleReveal();
+    }
+  }
+
+  private checkNarrativeBeats(): void {
+    const save = this.deps.save;
+    for (const trig of REGION_NARRATIVE_TRIGGERS) {
+      if (trig.regionId !== 'vetravati_opening') continue;
+      if (this.px < trig.minX || this.px > trig.maxX) continue;
+      if (save.seenNarrativeEvents.includes(trig.id)) continue;
+      save.seenNarrativeEvents.push(trig.id);
+      this.deps.onSaveProgress(save);
+      if (trig.ambientText) {
+        this.deps.ui.showAmbientCaption(trig.ambientSpeaker ?? 'Ila', trig.ambientText, 4.8);
+      }
     }
   }
 
@@ -898,9 +952,9 @@ export class VetravatiScene extends Phaser.Scene {
       this.deps.audio.playSfx('jump', 0.14, 0.55);
     }
 
-    // Check water entry/exit
+    // Check water entry/exit with 8px wave hysteresis so surface swimming is smooth
     const waterY = this.getWaterSurfaceAt(this.px);
-    const inWater = waterY !== null && this.py > waterY + 12;
+    const inWater = waterY !== null && (this.mode === 'swim' ? this.py > waterY + 6 : this.py > waterY + 14);
 
     if (inWater && !this.wasInWater) {
       this.spawnSplash(this.px, waterY!, 10);
@@ -1027,8 +1081,8 @@ export class VetravatiScene extends Phaser.Scene {
       this.vy = Phaser.Math.Linear(this.vy, targetVy, dt * 6);
 
       if (waterY !== null && input.moveY === 0) {
-        const surfaceFeetY = waterY + 14;
-        this.vy += (surfaceFeetY - this.py) * 3.8 * dt;
+        const surfaceFeetY = waterY + 16;
+        this.vy += (surfaceFeetY - this.py) * 3.2 * dt;
       }
 
       if (input.jumpJust && waterY !== null && this.py < waterY + 38) {
@@ -1307,6 +1361,8 @@ export class VetravatiScene extends Phaser.Scene {
       action = () => {
         this.ropeRepaired = true;
         if (this.phase === 'morning') this.phase = 'rope_repaired';
+        const devMorning = this.npcs.get('devaki_morning_meet');
+        if (devMorning) devMorning.sprite.setVisible(false);
         this.drawClimbables();
         this.deps.audio.playSfx('rope', 0.05, 0.95);
         this.deps.audio.playSfx('chime', 0, 0.5);
@@ -1348,7 +1404,7 @@ export class VetravatiScene extends Phaser.Scene {
         this.deps.audio.playSfx('chime', 0, 0.7);
         this.startDialogue(
           [
-            { speaker: 'Ila', text: 'The bronze ecliptic rings have frozen solid... and look at the sky. It is barely midday, yet the stars are already fading out.' },
+            voicedLine('vo_op_dial_stars'),
             { speaker: 'Ila', text: 'The reservoir water is surging upward through the stone wells! Something is wrong—Devaki!' },
           ],
           () => this.triggerCatastrophe()
@@ -1360,13 +1416,17 @@ export class VetravatiScene extends Phaser.Scene {
     if (!action && this.mode !== 'boat') {
       for (const def of NPCS) {
         const runtime = this.npcs.get(def.id);
-        if (!runtime) continue;
+        if (!runtime || !runtime.sprite.visible) continue;
         if (Phaser.Math.Distance.Between(this.px, this.py, runtime.x, runtime.y) < 48) {
           prompt = `[E] Speak to ${def.name}`;
           action = () => {
             const isDeluge = this.phase === 'deluge' || this.phase === 'escaping';
             const lines = isDeluge && def.dialogueDeluge ? def.dialogueDeluge : def.dialogueMorning;
             this.startDialogue(lines, () => {
+              if (def.id === 'devaki_morning_meet') {
+                const dm = this.npcs.get('devaki_morning_meet');
+                if (dm) dm.sprite.setVisible(false);
+              }
               if (def.id === 'devaki' && !isDeluge) {
                 this.devakiSpokenMorning = true;
                 this.updateObjectiveText();
@@ -1594,13 +1654,20 @@ export class VetravatiScene extends Phaser.Scene {
       this.fxGraphics.strokePath();
     }
 
-    // Subtle anomaly: small turquoise fish shimmering in dry stone gutter
+    // Subtle anomaly: small turquoise fish shimmering in dry stone gutter + starlit reflection in brass water tray
     if (!isDeluge) {
       for (const f of this.fishAnomalies) {
         const hop = Math.abs(Math.sin(this.timeAcc * 4 + f.phase)) * 5;
         this.fxGraphics.fillStyle(0x52c4c7, 0.9);
         this.fxGraphics.fillEllipse(f.x, f.y - hop, 7, 3);
       }
+      // Mirror bowl near market plaza reflecting constellations while daylight shines above
+      this.fxGraphics.fillStyle(0x0c1630, 0.9);
+      this.fxGraphics.fillRect(595, 284, 34, 4);
+      this.fxGraphics.fillStyle(0xffe6a8, 0.95);
+      this.fxGraphics.fillRect(602, 285, 2, 2);
+      this.fxGraphics.fillRect(614, 286, 2, 2);
+      this.fxGraphics.fillRect(622, 285, 1.5, 1.5);
     }
 
     // Dynamic swinging rope segment

@@ -20,13 +20,27 @@ import {
 import { setTouchGamepadMode } from '../platform';
 import { InputTracker, type PolledInput } from '../input';
 import {
+  evaluateParryWindow,
+  getBestWeaponTier,
   getDifficultyModifiers,
   getNextRealityState,
   getTideState,
+  pointToSegmentDistance,
   RESONANCE_SHIFT_COST,
   validateResonanceShift,
 } from '../gameRules';
 import { drawEnhancedWater, drawPlatformArchitecture, ensurePixelArtTextures } from '../artRenderer';
+import type { VoiceManager } from '../voiceSystem';
+import {
+  WEAPON_SPECS,
+  computeAttachedWeaponPose,
+  createCombatMotionState,
+  getActiveWeaponSegment,
+  type CombatMotionState,
+} from '../weapons';
+import { isAttackBlockedByArmor, stepCreatureBehavior, type SimCreature } from '../encounters';
+import { CinematicDirector } from '../cinematics';
+import { REFUGE_MILESTONE_CONVERSATIONS, REGION_NARRATIVE_TRIGGERS } from '../narrativeEvents';
 
 const ILA_SCALE = 0.155;
 const NPC_SCALE = 0.16;
@@ -57,25 +71,14 @@ interface RuntimeCarryObject {
   placed: boolean;
 }
 
-interface RuntimeCreature {
-  def: CreatureDef;
+interface RuntimeCreature extends SimCreature {
   sprite: Phaser.GameObjects.Sprite | null;
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  hp: number;
-  maxHp: number;
-  alive: boolean;
-  stunTimer: number;
-  attackTimer: number;
-  telegraphTimer: number;
-  phase: number;
 }
 
 export interface RegionSceneDeps {
   audio: AudioManager;
   ui: UIController;
+  voice?: VoiceManager;
   getSave: () => SaveData;
   onSaveProgress: (save: SaveData) => void;
   onOpenChart: () => void;
@@ -121,7 +124,13 @@ export class RegionScene extends Phaser.Scene {
   private leafSprite: Phaser.GameObjects.Sprite | null = null;
   private leafRadianceSprite: Phaser.GameObjects.Sprite | null = null;
   private boatSprite!: Phaser.GameObjects.Sprite;
-  private spearSprite!: Phaser.GameObjects.Sprite;
+  private weaponGraphics!: Phaser.GameObjects.Graphics;
+  private combat: CombatMotionState = createCombatMotionState();
+  private director!: CinematicDirector;
+  private camFocusX: number | undefined;
+  private tetherFxTimer = 0;
+  private tetherTargetX = 0;
+  private tetherTargetY = 0;
   private squashX = 1;
   private squashY = 1;
   private hitStopTimer = 0;
@@ -228,6 +237,9 @@ export class RegionScene extends Phaser.Scene {
     this.sealsReleased = 0;
     this.regionCompleted = this.deps?.getSave().completedRegions.includes(this.regionId) ?? false;
     this.pendingNextHorizon = false;
+    this.combat = createCombatMotionState();
+    this.camFocusX = undefined;
+    this.tetherFxTimer = 0;
     this.facing = 1;
     this.mode = 'ground';
     this.quietFinaleActive = false;
@@ -318,17 +330,31 @@ export class RegionScene extends Phaser.Scene {
     if (save.saltFerryFreed) this.completedNodes.add('sk_ferry_rescue');
     if (save.sanctuaryRestored) this.completedNodes.add('sk_sanctuary_archive');
 
-    // Auto-complete Kashi's Tanpura quest upon returning to Refuge
+    // Auto-complete Kashi's Tanpura quest & award Tethered Spear evolution upon returning to Refuge
     if (this.regionId === 'refuge' && save.potterInstrumentFound && save.sideQuests.potter_instrument !== 'completed') {
       save.sideQuests.potter_instrument = 'completed';
       save.materials.timber += 2;
       save.materials.resin += 2;
-      this.deps.ui.showToast('Returned Kashi’s Family Tanpura! (+2 Timber, +2 Resin)', 3.8);
+      if (!save.equipment.includes('tethered_spear')) {
+        save.equipment.push('tethered_spear');
+        save.activeWeapon = getBestWeaponTier(save.equipment);
+      }
+      this.deps.ui.showToast('Returned Kashi’s Tanpura & forged Tethered Spear! (+2 Timber, +2 Resin)', 4.0);
     }
 
     this.squashX = 1;
     this.squashY = 1;
     this.hitStopTimer = 0;
+    this.director = new CinematicDirector({
+      onShowLetterbox: (active) => this.deps.ui.setLetterbox(active),
+      onCameraTarget: (x) => {
+        this.camFocusX = x;
+      },
+      onPlayDialogue: (lines, done) => this.startDialogue(lines, done),
+      onShowAmbientCaption: (sp, txt, dur) => this.deps.ui.showAmbientCaption(sp, txt, dur),
+      onPlaySfx: (k) => this.deps.audio.playSfx(k as any, 0.05, 0.8),
+      onFadeMusic: () => this.deps.audio.fadeMusicOut(2000),
+    });
     ensurePixelArtTextures(this);
     this.ensureAnimations();
     this.buildVisualWorld(save);
@@ -340,6 +366,7 @@ export class RegionScene extends Phaser.Scene {
     this.cameras.main.centerOn(this.px + 60, this.py - 30);
 
     this.deps.audio.unlock();
+    this.deps.audio.setStormIntensity(0);
     this.deps.audio.playMusic(this.region.music);
     this.deps.ui.showTitleScreen(false);
     this.deps.ui.showInteractPrompt(null);
@@ -357,6 +384,17 @@ export class RegionScene extends Phaser.Scene {
       this.regionId !== 'last_shore'
     ) {
       this.revealNextHorizon();
+    }
+
+    if (this.regionId === 'refuge') {
+      for (const m of REFUGE_MILESTONE_CONVERSATIONS) {
+        if (save.rescuedSurvivors.length >= m.requiresSurvivorCount && !save.seenNarrativeEvents.includes(m.id)) {
+          save.seenNarrativeEvents.push(m.id);
+          this.deps.onSaveProgress(save);
+          this.startDialogue(m.lines);
+          break;
+        }
+      }
     }
 
     save.currentRegion = this.regionId;
@@ -573,16 +611,19 @@ export class RegionScene extends Phaser.Scene {
         stunTimer: 0,
         attackTimer: 1.8,
         telegraphTimer: 0,
+        recoveryTimer: 0,
+        exposedTimer: 0,
+        retreatTimer: 0,
         phase: Math.random() * Math.PI * 2,
       });
     }
 
-    // Boat + Spear
+    // Boat + Physical Attached Weapon Layer
     this.boatSprite = this.add.sprite(this.boatX, this.boatY, 'ferry_boat').setOrigin(0.5, 0.78).setScale(0.26).setDepth(11);
     if (save.boatLevel > 1) {
       this.boatSprite.setTint(0xffedd2);
     }
-    this.spearSprite = this.add.sprite(this.px, this.py - 18, 'px_spear').setOrigin(0.1, 0.5).setVisible(false).setDepth(10.5);
+    this.weaponGraphics = this.add.graphics().setDepth(10.6);
 
     // Player
     this.player = this.add.sprite(this.px, this.py, 'ila_idle').setOrigin(0.5, 1).setScale(ILA_SCALE).setDepth(10);
@@ -663,10 +704,20 @@ export class RegionScene extends Phaser.Scene {
       g.fillStyle(0xffde88, 1);
       g.fillCircle(546, 269, 3);
     }
+
+    // Canal Stragglers (rescued during Voyage I): Moored sister skiff & dry-rack hearth on western deck
+    if (save.rescuedSurvivors.includes('Canal Stragglers')) {
+      g.fillStyle(0x5f3c26, 1);
+      g.fillRect(142, 272, 34, 16);
+      g.fillStyle(0x88b4b8, 0.85);
+      g.fillRect(146, 262, 26, 8);
+      this.add.sprite(84, this.region.waterY + 2, 'ferry_boat').setOrigin(0.5, 0.8).setScale(0.18).setTint(0xd8c4a8).setDepth(7);
+    }
   }
 
   public setPaused(paused: boolean): void {
     this.isPaused = paused;
+    this.deps.voice?.setPaused(paused);
     this.deps.ui.showPauseModal(paused, 'Paused');
     this.deps.onScreenChange(paused ? 'paused' : 'playing');
     setTouchGamepadMode(paused ? 'menu' : this.mode === 'boat' ? 'boat' : 'play');
@@ -682,10 +733,13 @@ export class RegionScene extends Phaser.Scene {
     if (!this.dialogueActive) return;
     this.deps.audio.playSfx('chime', 0.05, 0.35);
     if (this.dialogueQueue.length > 0) {
-      this.deps.ui.showDialogue(this.dialogueQueue.shift()!);
+      const next = this.dialogueQueue.shift()!;
+      this.deps.ui.showDialogue(next);
+      this.deps.voice?.playLine(next);
     } else {
       this.dialogueActive = false;
       this.deps.ui.hideDialogue();
+      this.deps.voice?.stop();
       const cb = this.onDialogueDone;
       this.onDialogueDone = null;
       if (cb) cb();
@@ -701,7 +755,9 @@ export class RegionScene extends Phaser.Scene {
     this.dialogueActive = true;
     this.onDialogueDone = onDone ?? null;
     this.vx = 0;
-    this.deps.ui.showDialogue(this.dialogueQueue.shift()!);
+    const first = this.dialogueQueue.shift()!;
+    this.deps.ui.showDialogue(first);
+    this.deps.voice?.playLine(first);
     this.deps.audio.playSfx('chime', 0.04, 0.4);
   }
 
@@ -733,6 +789,7 @@ export class RegionScene extends Phaser.Scene {
     this.previewActive = input.previewHeld;
 
     if (input.pauseJust && !this.quietFinaleActive) {
+      if (this.director.isRunning() && this.director.skip()) return;
       if (this.deps.ui.isSubModalOpen()) {
         this.deps.ui.closeAllSubModals();
         return;
@@ -747,6 +804,8 @@ export class RegionScene extends Phaser.Scene {
       this.updateWindowHandle();
       return;
     }
+
+    this.director.update(dt);
 
     // Sub-modal hotkeys
     if (!this.quietFinaleActive) {
@@ -790,27 +849,40 @@ export class RegionScene extends Phaser.Scene {
     if (this.attackTimer > 0) this.attackTimer -= dt;
     if (this.dodgeTimer > 0) this.dodgeTimer -= dt;
     if (this.flareTimer > 0) this.flareTimer -= dt;
+    if (this.tetherFxTimer > 0) this.tetherFxTimer = Math.max(0, this.tetherFxTimer - dt);
+    if (this.combat.parryFlashTimer > 0) this.combat.parryFlashTimer = Math.max(0, this.combat.parryFlashTimer - dt);
 
     if (!this.quietFinaleActive && this.mode !== 'boat') {
       if ((input.lightJust || input.heavyJust) && input.clickAimX !== null) {
         const worldAimX = this.cameras.main.scrollX + input.clickAimX;
         this.facing = worldAimX >= this.px ? 1 : -1;
       }
-      if (input.lightJust && this.attackTimer <= 0) {
-        this.performSpearAttack(false);
-      } else if (input.heavyJust && this.attackTimer <= 0 && this.stamina >= 0.25) {
-        this.stamina -= 0.25;
-        this.performSpearAttack(true);
-      } else if (input.dodgeJust && this.dodgeTimer <= 0 && this.stamina >= 0.2) {
-        this.stamina -= 0.2;
-        this.dodgeTimer = 0.4;
-        this.invulnTimer = Math.max(this.invulnTimer, save.settings.simplifiedTiming ? 0.35 : 0.22);
-        this.vx = this.facing * 195;
+      if (input.lightJust && this.combat.phase === 'idle') {
+        this.startSpearAttack(false);
+      } else if (input.heavyJust && this.combat.phase === 'idle' && this.stamina >= 0.22) {
+        this.stamina -= 0.22;
+        this.startSpearAttack(true);
+      } else if (input.dodgeJust && this.dodgeTimer <= 0 && this.stamina >= 0.16) {
+        this.stamina -= 0.16;
+        this.dodgeTimer = 0.38;
+        this.combat.guarding = true;
+        this.combat.guardHeldSec = 0;
+        this.invulnTimer = Math.max(this.invulnTimer, save.settings.simplifiedTiming ? 0.34 : 0.22);
+        this.vx = this.facing * 185;
         this.deps.audio.playSfx('jump', 0.12, 0.6);
       } else if (input.flareJust && this.flareTimer <= 0) {
         this.triggerLanternFlare();
       }
     }
+
+    if (this.combat.guarding) {
+      this.combat.guardHeldSec += dt;
+      if (this.dodgeTimer <= 0 && !input.crouchHeld) {
+        this.combat.guarding = false;
+      }
+    }
+    this.stepCombatPhases(dt);
+    this.checkLocationNarratives();
 
     // Update simulation
     this.updatePlayer(dt, input);
@@ -984,39 +1056,137 @@ export class RegionScene extends Phaser.Scene {
     }
   }
 
-  private performSpearAttack(heavy: boolean): void {
-    this.attackTimer = heavy ? 0.38 : 0.24;
+  private startSpearAttack(heavy: boolean): void {
+    const save = this.deps.getSave();
+    const spec = WEAPON_SPECS[save.activeWeapon || getBestWeaponTier(save.equipment)];
     this.attackHeavy = heavy;
-    this.deps.audio.playSfx('spear', heavy ? 0.05 : 0.14, heavy ? 0.95 : 0.75);
+    this.combat.hitCreatureIdsThisSwing.clear();
+    if (heavy) {
+      this.combat.attackKind = this.mode === 'swim' ? 'underwater_jab' : 'heavy';
+      this.combat.phase = 'anticipation';
+      this.combat.phaseTimer = 0.11;
+      this.attackTimer = spec.heavyDuration;
+      this.deps.audio.playWeaponSfx(spec.canTether ? 'tether' : 'heavy');
+      if (spec.canTether) {
+        this.tryTetherCast(save);
+      }
+    } else {
+      const nextStep: 0 | 1 = this.combat.comboStep === 0 ? 1 : 0;
+      this.combat.comboStep = nextStep;
+      this.combat.attackKind = this.mode === 'swim' ? 'underwater_jab' : nextStep === 1 ? 'sweep' : 'thrust';
+      this.combat.phase = 'anticipation';
+      this.combat.phaseTimer = 0.055;
+      this.attackTimer = spec.thrustDuration;
+      this.deps.audio.playWeaponSfx(this.combat.attackKind === 'sweep' ? 'sweep' : 'thrust');
+    }
+  }
 
-    const reach = heavy ? 56 : 40;
-    const dmg = heavy ? 3 : 1;
-    const hitX = this.px + this.facing * (reach * 0.65);
-    const hitY = this.py - 18;
+  private tryTetherCast(save: SaveData): void {
+    const range = 96;
+    const tx = this.px + this.facing * range;
+    const ty = this.py - 18;
+    // Tether pulls nearby optional node or stuns Echo Eater / Sentinel cleanly from range!
+    for (const c of this.creatures) {
+      if (!c.alive || (c.def.states && !c.def.states.includes(this.realityState))) continue;
+      if (Math.sign(c.x - this.px || this.facing) === this.facing && Phaser.Math.Distance.Between(this.px, ty, c.x, c.y - 16) <= range) {
+        this.tetherFxTimer = 0.24;
+        this.tetherTargetX = c.x;
+        this.tetherTargetY = c.y - 16;
+        c.stunTimer = Math.max(c.stunTimer, 1.3);
+        c.exposedTimer = 1.6;
+        c.vx = -this.facing * 65;
+        this.spawnSpark(c.x, c.y - 16, 0xffe29c, 8);
+        return;
+      }
+    }
+    this.tetherFxTimer = 0.16;
+    this.tetherTargetX = tx;
+    this.tetherTargetY = ty;
+    void save;
+  }
+
+  private stepCombatPhases(dt: number): void {
+    if (this.combat.phase === 'idle') return;
+    this.combat.phaseTimer -= dt;
+    if (this.combat.phase === 'anticipation' && this.combat.phaseTimer <= 0) {
+      this.combat.phase = 'active';
+      this.combat.phaseTimer = this.attackHeavy ? 0.16 : 0.11;
+    } else if (this.combat.phase === 'active') {
+      this.evaluateWeaponSegmentHits();
+      if (this.combat.phaseTimer <= 0) {
+        this.combat.phase = 'recovery';
+        this.combat.phaseTimer = this.attackHeavy ? 0.15 : 0.1;
+      }
+    } else if (this.combat.phase === 'recovery' && this.combat.phaseTimer <= 0) {
+      this.combat.phase = 'idle';
+      this.combat.phaseTimer = 0;
+    }
+  }
+
+  private evaluateWeaponSegmentHits(): void {
+    const save = this.deps.getSave();
+    const spec = WEAPON_SPECS[save.activeWeapon || getBestWeaponTier(save.equipment)];
+    const pose = computeAttachedWeaponPose(this.px, this.py, this.facing, this.mode, this.vx, this.timeAcc, this.combat);
+    const seg = getActiveWeaponSegment(pose, spec);
+    const dmg = this.attackHeavy ? spec.heavyDamage : spec.lightDamage;
 
     for (const c of this.creatures) {
-      if (!c.alive || !c.sprite) continue;
+      if (!c.alive || !c.sprite || this.combat.hitCreatureIdsThisSwing.has(c.def.id)) continue;
       if (c.def.states && !c.def.states.includes(this.realityState)) continue;
-      if (Phaser.Math.Distance.Between(hitX, hitY, c.x, c.y - 16) < reach) {
-        // Meridian Sentinel has armoured front in State A unless exposed in State B or struck with Heavy attack
-        if (c.def.id === 'obs_boss_meridian' && this.realityState === 'A' && !heavy) {
-          this.deps.audio.playSfx('gate', 0.2, 0.4);
-          this.spawnSpark(c.x, c.y - 18, 0x9cb4c8, 5);
-          this.deps.ui.showToast('Meridian Sentinel is armoured in State A! Shift to State B or release Seals.', 2.0);
+      const hurtRadius = c.def.isBoss ? 24 : 18;
+      const dist = pointToSegmentDistance(c.x, c.y - 16, seg.ax, seg.ay, seg.bx, seg.by);
+      if (dist <= hurtRadius) {
+        this.combat.hitCreatureIdsThisSwing.add(c.def.id);
+        if (isAttackBlockedByArmor(c, this.facing, this.attackHeavy, spec.canDisruptResonant, this.realityState)) {
+          this.deps.audio.playWeaponSfx('clash');
+          this.spawnSpark((c.x + this.px) * 0.5, c.y - 18, 0x9cb4c8, 6);
+          const msg =
+            c.def.kind === 'shell_sentinel'
+              ? 'Front carapace armored! Dodge past and strike its back after a lunge, or use Heavy [Shift+Click / K].'
+              : 'Meridian Sentinel is armored in Present Tide! Shift to Remembered Era [Q], release Seals, or strike Heavy.';
+          this.deps.ui.showToast(msg, 2.3);
           continue;
         }
         c.hp -= dmg;
-        c.stunTimer = heavy ? 1.0 : 0.45;
-        c.vx = this.facing * 90;
-        if (heavy) this.hitStopTimer = 0.045;
-        this.deps.audio.playSfx('hurt', 0.08, 0.7);
-        this.spawnSpark(c.x, c.y - 18, 0xffd388, 8);
+        c.stunTimer = this.attackHeavy ? 1.05 : 0.5;
+        c.vx = this.facing * (this.attackHeavy ? 105 : 68);
+        if (this.attackHeavy || spec.canDisruptResonant) this.hitStopTimer = 0.045;
+        this.deps.audio.playSfx('hurt', 0.08, 0.72);
+        this.spawnSpark(c.x, c.y - 18, 0xffd388, 9);
         if (c.hp <= 0) {
           c.alive = false;
           c.sprite.setVisible(false);
           this.deps.ui.showToast(c.def.isBoss ? `${c.def.bossName} deactivated!` : 'Creature dispersed.', 2.6);
           if (c.def.isBoss) this.checkRegionCompletion();
         }
+      }
+    }
+  }
+
+  private checkLocationNarratives(): void {
+    const save = this.deps.getSave();
+    for (const trig of REGION_NARRATIVE_TRIGGERS) {
+      if (trig.regionId !== this.regionId) continue;
+      if (this.px < trig.minX || this.px > trig.maxX) continue;
+      if (save.seenNarrativeEvents.includes(trig.id)) continue;
+      save.seenNarrativeEvents.push(trig.id);
+      this.deps.onSaveProgress(save);
+      if (trig.mode === 'cinematic_beat') {
+        this.director.start({
+          id: trig.id,
+          skippable: true,
+          lockPlayerInput: false,
+          beats: [
+            {
+              durationSec: 3.5,
+              cameraFocusX: trig.focusX,
+              letterbox: true,
+              dialogue: trig.lines,
+            },
+          ],
+        });
+      } else if (trig.ambientText) {
+        this.deps.ui.showAmbientCaption(trig.ambientSpeaker ?? 'Ila', trig.ambientText, 4.8);
       }
     }
   }
@@ -1074,7 +1244,7 @@ export class RegionScene extends Phaser.Scene {
       this.stamina > 0.05;
     this.stamina = isSprinting ? Math.max(0, this.stamina - dt * 0.24) : Math.min(1, this.stamina + dt * 0.45);
 
-    const inWater = this.py > this.currentWaterY + 12;
+    const inWater = this.mode === 'swim' ? this.py > this.currentWaterY + 6 : this.py > this.currentWaterY + 14;
     if (inWater && !this.wasInWater) {
       this.deps.audio.playSfx('splash', 0.1, 0.75);
       if (this.mode !== 'climb' && this.mode !== 'swing') {
@@ -1213,15 +1383,17 @@ export class RegionScene extends Phaser.Scene {
       for (const cur of this.region.currents) {
         if (cur.states && !cur.states.includes(this.realityState)) continue;
         if (this.px >= cur.x && this.px <= cur.x + cur.w && this.py >= cur.y && this.py <= cur.y + cur.h) {
-          const vaneMitigation = save.equipment.includes('current_vane') ? 0.55 : 1;
+          const hasHarpoon = save.equipment.includes('reinforced_harpoon') || save.activeWeapon === 'harpoon' || save.activeWeapon === 'resonant';
+          const harpoonBrace = hasHarpoon && (input.crouchHeld || this.combat.guarding) ? 0.15 : 1;
+          const vaneMitigation = (save.equipment.includes('current_vane') ? 0.55 : 1) * harpoonBrace;
           curVx += cur.vx * vaneMitigation;
           curVy += cur.vy * vaneMitigation;
         }
       }
       this.vx = Phaser.Math.Linear(this.vx, input.moveX * swimSpd + curVx, dt * 6);
       this.vy = Phaser.Math.Linear(this.vy, input.moveY * swimSpd + curVy, dt * 6);
-      if (input.moveY === 0 && this.py < this.currentWaterY + 24) {
-        this.vy += (this.currentWaterY + 14 - this.py) * 3.8 * dt;
+      if (input.moveY === 0 && this.py < this.currentWaterY + 26) {
+        this.vy += (this.currentWaterY + 16 - this.py) * 3.2 * dt;
       }
       if (input.jumpJust && this.py < this.currentWaterY + 38) {
         this.vy = JUMP_VEL * 0.92;
@@ -1371,18 +1543,10 @@ export class RegionScene extends Phaser.Scene {
     this.player.setAngle(this.mode === 'swing' ? -this.swingAngle * 28 : 0);
     if (this.invulnTimer > 0 && Math.floor(this.invulnTimer * 14) % 2 === 0) {
       this.player.setTint(0xff9988);
+    } else if (this.combat.parryFlashTimer > 0) {
+      this.player.setTint(0xffe89c);
     } else {
       this.player.clearTint();
-    }
-
-    if (this.attackTimer > 0) {
-      this.spearSprite
-        .setVisible(true)
-        .setPosition(Math.round(this.px + this.facing * 4), Math.round(this.py - 18))
-        .setFlipX(this.facing < 0)
-        .setScale(this.attackHeavy ? 1.28 : 1.0);
-    } else {
-      this.spearSprite.setVisible(false);
     }
 
     if (this.mode === 'swim') {
@@ -1480,74 +1644,36 @@ export class RegionScene extends Phaser.Scene {
   private updateCreatures(dt: number): void {
     const save = this.deps.getSave();
     const mods = getDifficultyModifiers(save.settings.difficulty, save.settings.simplifiedTiming);
+    const flareRadius = 120 + (save.lanternLevel - 1) * 45;
+    const flaring = this.flareTimer > 1.35;
 
     for (const c of this.creatures) {
       if (!c.alive) continue;
-      c.phase += dt * 2.5;
       const activeInState = !c.def.states || c.def.states.includes(this.realityState);
       if (c.sprite) c.sprite.setVisible(activeInState);
       if (!activeInState) continue;
 
-      if (c.stunTimer > 0) {
-        c.stunTimer -= dt;
-        c.x = Phaser.Math.Clamp(c.x + c.vx * dt * 0.4, c.def.patrolMinX, c.def.patrolMaxX);
-        c.vx *= 0.9;
-        if (c.sprite) c.sprite.setPosition(Math.round(c.x), Math.round(c.y)).setTint(0x9ceeff);
-        continue;
-      } else if (c.sprite && c.def.kind !== 'shell_sentinel' && c.def.kind !== 'echo_eater') {
-        c.sprite.clearTint();
-      }
-
-      if (c.def.kind === 'wanderer' || c.def.kind === 'lantern_migration' || c.def.kind === 'drift_swarm') {
-        const spd = c.def.kind === 'wanderer' ? 16 : 36;
-        c.x += Math.sign(c.vx || 1) * spd * dt;
-        if (c.x < c.def.patrolMinX) c.vx = Math.abs(c.vx || 1);
-        if (c.x > c.def.patrolMaxX) c.vx = -Math.abs(c.vx || 1);
-      } else if (c.def.kind === 'echo_eater') {
-        const attracted = this.realityState !== 'A' && Phaser.Math.Distance.Between(this.px, this.py, c.x, c.y) < 260;
-        if (attracted) {
-          c.x += Math.sign(this.px - c.x) * 62 * dt;
-          c.y += Math.sign(this.py - 20 - c.y) * 42 * dt;
-        } else {
-          c.x += Math.sign(c.vx || 1) * 34 * dt;
-          if (c.x < c.def.patrolMinX || c.x > c.def.patrolMaxX) c.vx = -c.vx;
-        }
-      } else if (c.def.kind === 'reef_stalker') {
-        const dist = Phaser.Math.Distance.Between(this.px, this.py - 18, c.x, c.y);
-        if (dist < 170 && this.mode === 'swim') {
-          c.x += Math.sign(this.px - c.x) * 68 * dt;
-          c.y += Math.sign(this.py - 18 - c.y) * 48 * dt;
-        } else {
-          c.x += Math.sign(c.vx || 1) * 40 * dt;
-          if (c.x < c.def.patrolMinX || c.x > c.def.patrolMaxX) c.vx = -c.vx;
-        }
-      } else {
-        // Shell Sentinel & Bosses with telegraphed lunge
-        const dist = Math.abs(this.px - c.x);
-        const speed = c.def.isBoss ? 52 : 42;
-        if (c.telegraphTimer > 0) {
-          c.telegraphTimer -= dt;
-          if (c.sprite) c.sprite.setTint(0xffaa66);
-          if (c.telegraphTimer <= 0) {
-            c.vx = Math.sign(this.px - c.x || 1) * (speed * 2.1);
-            c.attackTimer = 2.6 + mods.telegraphBonusSeconds;
-          }
-        } else if (dist < 185 && Math.abs(this.py - c.y) < 60) {
-          c.attackTimer -= dt;
-          if (c.attackTimer <= 0) {
-            c.telegraphTimer = 0.55 + mods.telegraphBonusSeconds;
-          } else {
-            c.x = Phaser.Math.Clamp(c.x + Math.sign(this.px - c.x) * speed * dt, c.def.patrolMinX, c.def.patrolMaxX);
-            c.vx = Math.sign(this.px - c.x) * speed;
-          }
-        } else {
-          c.x += Math.sign(c.vx || 1) * (speed * 0.7) * dt;
-          if (c.x < c.def.patrolMinX) c.vx = Math.abs(speed);
-          if (c.x > c.def.patrolMaxX) c.vx = -Math.abs(speed);
-        }
-      }
+      const outcome = stepCreatureBehavior(c, {
+        dt,
+        px: this.px,
+        py: this.py,
+        playerMode: this.mode,
+        lanternFlaring: flaring,
+        flareRadius,
+        realityState: this.realityState,
+        anchors: this.region.anchors,
+        currents: this.region.currents,
+        telegraphBonusSeconds: mods.telegraphBonusSeconds,
+      });
 
       if (c.sprite) {
+        if (c.stunTimer > 0) c.sprite.setTint(0x9ceeff);
+        else if (c.telegraphTimer > 0) c.sprite.setTint(0xffaa66);
+        else if (c.exposedTimer > 0) c.sprite.setTint(0xffe298);
+        else if (c.def.kind === 'shell_sentinel') c.sprite.setTint(0x88c89a);
+        else if (c.def.kind === 'echo_eater') c.sprite.setTint(0xc898ff);
+        else c.sprite.clearTint();
+
         if (c.def.kind === 'wanderer') {
           c.sprite.setPosition(Math.round(c.x), Math.round(c.y + Math.sin(c.phase) * 5)).setFlipX(c.vx < 0);
         } else if (c.def.kind === 'lantern_migration' || c.def.kind === 'drift_swarm') {
@@ -1557,15 +1683,25 @@ export class RegionScene extends Phaser.Scene {
         }
       }
 
-      const isHostile =
-        c.def.kind === 'reef_stalker' ||
-        c.def.kind === 'echo_eater' ||
-        c.def.kind === 'shell_sentinel' ||
-        c.def.kind === 'forgotten_guardian';
-      if (isHostile && this.mode !== 'boat' && this.invulnTimer <= 0 && this.dodgeTimer <= 0) {
-        const hitDist = c.def.isBoss ? 32 : 24;
-        if (Phaser.Math.Distance.Between(this.px, this.py - 18, c.x, c.y - 16) < hitDist) {
-          this.applyPlayerDamage(Math.round(16 * mods.damageMultiplier), Math.sign(this.px - c.x || 1));
+      if (outcome.hitPlayer && this.invulnTimer <= 0) {
+        if (this.combat.guarding) {
+          const parry = evaluateParryWindow(this.combat.guardHeldSec, save.settings.simplifiedTiming);
+          if (parry === 'parry') {
+            c.stunTimer = 1.65;
+            c.exposedTimer = 2.1;
+            c.vx = -outcome.hitDir * 110;
+            this.combat.parryFlashTimer = 0.25;
+            this.hitStopTimer = 0.055;
+            this.invulnTimer = 0.45;
+            this.deps.audio.playWeaponSfx('parry');
+            this.spawnSpark((this.px + c.x) * 0.5, this.py - 18, 0xffe488, 12);
+            this.deps.ui.showToast('Parried! Enemy staggered & exposed!', 1.5);
+          } else {
+            this.invulnTimer = 0.4;
+            this.deps.audio.playWeaponSfx('clash');
+          }
+        } else if (this.dodgeTimer <= 0) {
+          this.applyPlayerDamage(Math.round(16 * mods.damageMultiplier), outcome.hitDir);
         }
       }
     }
@@ -1938,9 +2074,15 @@ export class RegionScene extends Phaser.Scene {
     if (this.region.unlocksRegion && !save.unlockedRegions.includes(this.region.unlocksRegion)) {
       save.unlockedRegions.push(this.region.unlocksRegion);
     }
+    const spec = WEAPON_SPECS[save.activeWeapon || getBestWeaponTier(save.equipment)];
     if (this.region.unlocksEquipment && !save.equipment.includes(this.region.unlocksEquipment)) {
       save.equipment.push(this.region.unlocksEquipment);
     }
+    if (this.regionId === 'salt_kingdom' && !save.equipment.includes('resonant_spearhead')) {
+      save.equipment.push('resonant_spearhead');
+      save.activeWeapon = getBestWeaponTier(save.equipment);
+    }
+    void spec;
     if (this.region.rescuesSurvivor && !save.rescuedSurvivors.includes(this.region.rescuesSurvivor)) {
       save.rescuedSurvivors.push(this.region.rescuesSurvivor);
     }
@@ -1982,7 +2124,8 @@ export class RegionScene extends Phaser.Scene {
 
   private updateCamera(dt: number): void {
     const cam = this.cameras.main;
-    const targetX = (this.mode === 'boat' ? this.boatX : this.px) + this.facing * 44 - 320;
+    const focusX = this.camFocusX ?? ((this.mode === 'boat' ? this.boatX : this.px) + this.facing * 44);
+    const targetX = focusX - 320;
     const targetY = this.mode === 'boat' ? this.boatY - 190 : this.py - 200;
     cam.scrollX = Phaser.Math.Clamp(Phaser.Math.Linear(cam.scrollX, targetX, dt * 4.8), 0, Math.max(0, this.region.worldWidth - 640));
     cam.scrollY = Phaser.Math.Clamp(Phaser.Math.Linear(cam.scrollY, targetY, dt * 4.8), 0, Math.max(0, this.region.worldHeight - 360));
@@ -2202,6 +2345,50 @@ export class RegionScene extends Phaser.Scene {
     for (const p of this.particles) {
       this.fxGraphics.fillStyle(p.color, Math.max(0, p.life));
       this.fxGraphics.fillRect(p.x, p.y, p.size, p.size);
+    }
+
+    // Physical Attached Weapon Rendering (Ila's Spear/Harpoon always attached cleanly to grip or slung on back)
+    this.weaponGraphics.clear();
+    if (this.mode !== 'boat') {
+      const spec = WEAPON_SPECS[save.activeWeapon || getBestWeaponTier(save.equipment)];
+      const pose = computeAttachedWeaponPose(this.px, this.py, this.facing, this.mode, this.vx, this.timeAcc, this.combat);
+      const backLen = 9;
+      const reach = spec.lengthPx + pose.extendPx;
+      const sx = pose.gripX - Math.cos(pose.angleRad) * backLen;
+      const sy = pose.gripY - Math.sin(pose.angleRad) * backLen;
+      const tx = pose.gripX + Math.cos(pose.angleRad) * reach;
+      const ty = pose.gripY + Math.sin(pose.angleRad) * reach;
+      this.weaponGraphics.lineStyle(2.5, spec.shaftColor, 1);
+      this.weaponGraphics.beginPath();
+      this.weaponGraphics.moveTo(sx, sy);
+      this.weaponGraphics.lineTo(tx, ty);
+      this.weaponGraphics.strokePath();
+      // Ferrule & Spearhead
+      const tipBaseX = pose.gripX + Math.cos(pose.angleRad) * (reach - 6);
+      const tipBaseY = pose.gripY + Math.sin(pose.angleRad) * (reach - 6);
+      this.weaponGraphics.lineStyle(3, spec.headColor, 1);
+      this.weaponGraphics.beginPath();
+      this.weaponGraphics.moveTo(tipBaseX, tipBaseY);
+      this.weaponGraphics.lineTo(tx + Math.cos(pose.angleRad) * 4, ty + Math.sin(pose.angleRad) * 4);
+      this.weaponGraphics.strokePath();
+      if (spec.id === 'resonant') {
+        this.weaponGraphics.lineStyle(1.5, spec.trimColor, 0.9);
+        this.weaponGraphics.strokeCircle(tx, ty, 3);
+      } else if (spec.id === 'tethered') {
+        this.weaponGraphics.fillStyle(spec.trimColor, 1);
+        this.weaponGraphics.fillCircle(tipBaseX, tipBaseY, 2);
+      }
+      if (this.tetherFxTimer > 0) {
+        this.weaponGraphics.lineStyle(1.5, 0xf4c874, Math.min(1, this.tetherFxTimer * 5));
+        this.weaponGraphics.beginPath();
+        this.weaponGraphics.moveTo(tx, ty);
+        this.weaponGraphics.lineTo(this.tetherTargetX, this.tetherTargetY);
+        this.weaponGraphics.strokePath();
+      }
+      if (this.combat.guarding) {
+        this.weaponGraphics.lineStyle(2, 0xffe29c, 0.78);
+        this.weaponGraphics.strokeCircle(this.px + this.facing * 8, this.py - 18, 13);
+      }
     }
 
     // 5. Screen-space lighting & weather motes

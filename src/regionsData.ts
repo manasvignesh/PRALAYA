@@ -7,6 +7,7 @@ import type {
   RegionId,
 } from './types';
 import type { MusicTrack } from './audio';
+import { voicedLine } from './voiceScript';
 
 export type CreatureKind =
   | 'wanderer'
@@ -215,8 +216,20 @@ export const EQUIPMENT_INFO: Record<EquipmentId, { name: string; desc: string }>
     desc: 'Press [F] for a Lantern Flare that illuminates abyssal depths and deters Reef Stalkers & Echo Eaters.',
   },
   short_spear: {
-    name: 'Surveyor Short Spear',
-    desc: 'Press [J] for Light Thrust, [K] for Heavy Strike, [L] to Dodge/Guard with brief invulnerability.',
+    name: "Boatwright's Spear",
+    desc: 'Ash-and-copper spear carried across every voyage. Left-Click / [J] thrusts; Right-Click / [L] parries or guards.',
+  },
+  tethered_spear: {
+    name: 'Tethered Spear',
+    desc: 'Hooked point on braided banyan cord. Casts further to snag distant floating salvage, chimes, and wooden latches.',
+  },
+  reinforced_harpoon: {
+    name: 'Reinforced Harpoon',
+    desc: 'Barbed bronze sea-harpoon. Hold Guard [Right-Click / L] underwater to anchor yourself against heavy currents.',
+  },
+  resonant_spearhead: {
+    name: 'Resonant Spearhead',
+    desc: 'Tuning-forked quartz tip forged with Devaki’s notes. Disrupts armoured Keeper constructs mid-telegraph.',
   },
   current_vane: {
     name: 'Bronze Current Vane',
@@ -237,7 +250,7 @@ export interface CraftRecipe {
   name: string;
   desc: string;
   cost: Partial<CraftingMaterials>;
-  apply: 'boat' | 'lantern' | 'air';
+  apply: 'boat' | 'lantern' | 'air' | 'tethered_spear' | 'reinforced_harpoon' | 'resonant_spearhead';
 }
 
 export const CRAFT_RECIPES: CraftRecipe[] = [
@@ -261,6 +274,27 @@ export const CRAFT_RECIPES: CraftRecipe[] = [
     desc: 'Craft or reinforce the Air Vessel for extended deep-ocean diving.',
     cost: { metal: 2, fibre: 2, resin: 1 },
     apply: 'air',
+  },
+  {
+    id: 'craft_tethered_spear',
+    name: 'Lash Tethered Spear',
+    desc: 'Attach braided fibre cord to snag distant salvage and ring water latches from afar.',
+    cost: { fibre: 3, metal: 1 },
+    apply: 'tethered_spear',
+  },
+  {
+    id: 'craft_reinforced_harpoon',
+    name: 'Forge Reinforced Harpoon',
+    desc: 'Barbed bronze head allowing underwater current anchoring while guarding.',
+    cost: { metal: 3, timber: 2 },
+    apply: 'reinforced_harpoon',
+  },
+  {
+    id: 'craft_resonant_spearhead',
+    name: 'Tune Resonant Spearhead',
+    desc: 'Quartz-tipped resonant blade capable of interrupting Keeper constructs mid-lunge.',
+    cost: { metal: 2, resin: 3 },
+    apply: 'resonant_spearhead',
   },
 ];
 
@@ -457,6 +491,18 @@ export const REGIONS: Record<Exclude<RegionId, 'vetravati_opening'>, RegionDef> 
         ],
       },
       {
+        id: 'stragglers_refuge',
+        name: 'Hari & Canal Families',
+        spriteKey: 'villager',
+        x: 185,
+        y: 288,
+        flipX: false,
+        requiresSurvivor: 'Canal Stragglers',
+        dialogue: [
+          { speaker: 'Hari', text: 'If you hadn’t spotted our lantern off Vetravati’s east gate, we would have drifted straight into the outer eddy. Now my daughter helps Ketu splice spare rigging!' },
+        ],
+      },
+      {
         id: 'artisan_refuge',
         name: 'Kashi the Potter',
         spriteKey: 'villager',
@@ -620,7 +666,7 @@ export const REGIONS: Record<Exclude<RegionId, 'vetravati_opening'>, RegionDef> 
         label: 'Pick Up Brass Survey Instrument',
         rewardMaterials: { metal: 1 },
         dialogue: [
-          { speaker: 'Ila', text: 'This Survey Instrument hums in tune with the stone anchor beside me... as if the city’s brickwork remembers standing whole.' },
+          voicedLine('vo_dc_instrument'),
         ],
       },
       {
@@ -736,7 +782,7 @@ export const REGIONS: Record<Exclude<RegionId, 'vetravati_opening'>, RegionDef> 
         y: 226,
         flipX: true,
         dialogue: [
-          { speaker: 'Vana', text: 'When you shifted that root-anchor, we saw a pine orchard where our banyans stood! Yet my grandmother swore the capital was built of white salt, not red brick.' },
+          voicedLine('vo_cs_vana_memory'),
           { speaker: 'Ila', text: 'Two incompatible memories in the same forest... Come aboard our refuge. Take this Reinforced Banyan Rope—and let us investigate the Sunken Observatory.' },
         ],
       },
@@ -975,7 +1021,7 @@ export const REGIONS: Record<Exclude<RegionId, 'vetravati_opening'>, RegionDef> 
         y: 204,
         flipX: true,
         dialogue: [
-          { speaker: 'The Keeper', text: 'You carry a Survey Instrument tuned to my anchors. Look around you—not a single column of my home has crumbled to the deep.' },
+          voicedLine('vo_sk_keeper_intro'),
           { speaker: 'Ila', text: 'It is breathtaking... yet the water outside is stagnant, and living currents are tearing apart the neighbouring seas.' },
           { speaker: 'The Keeper', text: 'Every world vanishes if no one holds it fast. Help stabilize the northern archive ahead, and see what preservation can save.' },
         ],
@@ -988,9 +1034,9 @@ export const REGIONS: Record<Exclude<RegionId, 'vetravati_opening'>, RegionDef> 
         y: 236,
         flipX: true,
         dialogue: [
-          { speaker: 'Devaki', text: 'Ila! You freed the Salt Ferry and crossed the tri-state bridge! The current swept my raft into these pale terraces days ago.' },
+          voicedLine('vo_sk_devaki_reunion'),
           { speaker: 'Ila', text: 'Devaki! You’re alive! I searched everywhere for you!' },
-          { speaker: 'Devaki', text: 'Listen carefully—saving people and freezing a world in stone are not the same goal. Take this Sealed Air Vessel and dive into the Abyssal Archive.' },
+          { speaker: 'Devaki', text: 'Saving people and freezing stone in place are never the same goal. Take this Sealed Air Vessel—and weave resonant quartz onto your spear before diving into the Abyssal Archive.' },
         ],
       },
     ],
@@ -1173,8 +1219,8 @@ export const REGIONS: Record<Exclude<RegionId, 'vetravati_opening'>, RegionDef> 
         rewardMaterials: { metal: 3, resin: 3 },
         unlockJournal: 'fact_abyssal_truth',
         dialogue: [
-          { speaker: 'Ila', text: 'The Archive Warden stands down... and the deep carvings tell the whole truth. The Keeper did not drown the world—Pralaya is the turning of an age.' },
-          { speaker: 'Ila', text: 'Yet his refusal to let go is tearing apart the survivors’ ocean. With the Relay Buoy, we can reach The Last Shore.' },
+          voicedLine('vo_ab_truth'),
+          { speaker: 'Ila', text: 'With the Relay Buoy, we can steer past the destabilized tides toward The Last Shore.' },
         ],
       },
     ],
@@ -1281,9 +1327,9 @@ export const REGIONS: Record<Exclude<RegionId, 'vetravati_opening'>, RegionDef> 
         y: 248,
         flipX: true,
         dialogue: [
-          { speaker: 'The Keeper', text: 'If you release these three seals, the last physical stones of my creation will dissolve into the tide... Have you no fear of forgetting?' },
-          { speaker: 'Ila', text: 'We will not forget. We carry the stories, the craft, and the living people who still need a tomorrow.' },
-          { speaker: 'The Keeper', text: '...Perhaps a memory held in stone is heavier than one carried in the heart. Do what you must, surveyor.' },
+          voicedLine('vo_ls_keeper_final'),
+          voicedLine('vo_ls_ila_answer'),
+          { speaker: 'The Keeper', text: '...Perhaps a memory held in stone is heavier than one carried in living hands. Do what you must, surveyor.' },
         ],
       },
     ],
