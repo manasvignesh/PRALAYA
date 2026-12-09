@@ -30,17 +30,19 @@ npm test            # Runs automated Node unit tests (tests/rules.test.mjs)
 | Interact / Board Boat / Talk | `E` | `Y` / North Button |
 | Resonance Shift (A / B / C) | `Q` | `LB` |
 | Resonance Preview | `V` or `Tab` | `LT` |
-| Spear Light / Heavy | `J` / `K` | `X` / `RT` |
-| Dodge / Guard | `L` | `B` / East Button |
+| Spear Thrust / Heavy Strike | `Left-Click` / `J` • `Shift+Click` / `K` | `X` / `RT` |
+| Guard / Timed Parry / Dodge | `Right-Click` / `L` | `B` / East Button |
 | Lantern Flare | `F` | `RB` |
 | World Chart / Journal / Gear | `M` / `N` / `I` | HUD Buttons |
-| Safe Puzzle Reset / Pause | `R` / `Esc` (`P`) | `Start` |
+| Next Horizon Departure / Reset / Pause | `Enter` / `R` / `Esc` (`P`) | `Start` |
 
-## Campaign Structure
+## Campaign & Overhaul Highlights
 
-- **Act I — The Drowning:** Chapter I (Vetravati Morning & Deluge), playable **Ocean Voyages** between regions, Region I (The Drowned Capital), Region II (The Canopy Sea), Region III (The Sunken Observatory & Meridian Sentinel).
-- **Act II — The Remembered Kingdoms:** Region IV (The Salt Kingdom — Chapters IV & V with The Keeper, Salt Ferry rescue, and Devaki reunion), Region V (The Abyssal Archive & Archive Warden).
-- **Act III — The Last Shore:** Chapters VII–IX (Sage Markandeya, The Last Anchor, and the quiet contemplative Banyan Leaf sequence) leading to **Ending A — Carry the Stories** or **Ending B — Hold the Shore**.
+- **Vetravati Opening:** Inhabited festival plaza with artisans, playing children, upside-down mirror reflections, birds fleeing out to sea, and voiced Devaki encounters leading into the deluge escape.
+- **Six Authored Ocean Voyages:** Individually designed crossings (*Escape from Vetravati*, *Into the Canopy Sea*, *The Storm Passage*, *The Silent Sea*, *The Deep Current*, *The Broken Horizon*) featuring wreckage, root sluice gates, storm crest telegraphs, underwater hull dives, Resonance sea locks, and non-duplicable rescues/salvage.
+- **Physical Spear & Species AI:** Permanently attached spear rig evolving from *Boatwright's Spear* → *Tethered Spear* → *Reinforced Harpoon* → *Resonant Spearhead* with 3-phase thrusts/sweeps, timed parries, and distinct behaviors for Reef Stalkers, Shell Sentinels, Echo Eaters, Drift Swarms, Forgotten Guardians, and the Wanderer.
+- **Voice & Cinematics System:** Offline `VoiceManager` (`en` default; `hi`/`te` pack-ready) with separate voice volume, music ducking, walk-and-talk ambient captions, and `CinematicDirector` camera/letterbox choreography. See `VOICE_CASTING_SCRIPT.md` for voice asset status.
+- **Two Endings:** **Ending A — Carry the Stories** or **Ending B — Hold the Shore**.
 
 ## Cultural & Mythological Acknowledgement
 

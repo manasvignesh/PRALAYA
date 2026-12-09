@@ -28,9 +28,9 @@
   ));
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-  // ../../../AppData/Local/Temp/pralaya-build-7FbWVo/phaser-global-shim.cjs
+  // ../../../AppData/Local/Temp/pralaya-build-dPtQO5/phaser-global-shim.cjs
   var require_phaser_global_shim = __commonJS({
-    "../../../AppData/Local/Temp/pralaya-build-7FbWVo/phaser-global-shim.cjs"(exports, module) {
+    "../../../AppData/Local/Temp/pralaya-build-dPtQO5/phaser-global-shim.cjs"(exports, module) {
       module.exports = globalThis.Phaser;
     }
   });
@@ -56,8 +56,12 @@
       __publicField(this, "settings");
       __publicField(this, "fadeRaf", null);
       __publicField(this, "submerged", false);
+      __publicField(this, "dialogueDucked", false);
+      __publicField(this, "stormIntensity", 0);
       __publicField(this, "droneGain", null);
       __publicField(this, "droneOscs", []);
+      __publicField(this, "stormGain", null);
+      __publicField(this, "stormFilter", null);
       this.settings = { ...settings };
     }
     unlock() {
@@ -126,15 +130,63 @@
       this.submerged = isSubmerged;
       this.applyVolumes();
     }
+    setDialogueDucking(ducked) {
+      if (this.dialogueDucked === ducked) return;
+      this.dialogueDucked = ducked;
+      this.applyVolumes();
+    }
+    setStormIntensity(intensity) {
+      const clamped = Math.max(0, Math.min(1, intensity));
+      this.stormIntensity = clamped;
+      if (clamped > 0.05 && this.unlocked && this.ctx && !this.stormGain) {
+        this.initStormBed();
+      }
+      this.applyVolumes();
+    }
+    initStormBed() {
+      if (!this.ctx || this.stormGain) return;
+      const len = this.ctx.sampleRate * 2;
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        last = (last + 0.04 * white) / 1.04;
+        data[i] = last * 1.8;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 340;
+      filter.Q.value = 0.7;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start();
+      this.stormFilter = filter;
+      this.stormGain = gain;
+    }
     applyVolumes() {
       const subScale = this.submerged ? 0.55 : 1;
-      const mVol = this.settings.muted ? 0 : this.settings.musicVolume * 0.55 * subScale;
+      const duckScale = this.dialogueDucked ? 0.52 : 1;
+      const mVol = this.settings.muted ? 0 : this.settings.musicVolume * 0.55 * subScale * duckScale;
       for (const [key, el] of this.tracks.entries()) {
         el.volume = key === this.activeTrack ? mVol : 0;
       }
       if (this.droneGain && this.ctx) {
-        const targetDrone = this.settings.muted ? 0 : this.settings.musicVolume * 0.035 * subScale;
+        const targetDrone = this.settings.muted ? 0 : this.settings.musicVolume * 0.035 * subScale * duckScale;
         this.droneGain.gain.setTargetAtTime(targetDrone, this.ctx.currentTime, 0.25);
+      }
+      if (this.stormGain && this.ctx) {
+        const targetStorm = this.settings.muted ? 0 : this.settings.sfxVolume * 0.14 * this.stormIntensity * (this.submerged ? 0.3 : 1) * duckScale;
+        this.stormGain.gain.setTargetAtTime(targetStorm, this.ctx.currentTime, 0.35);
+        if (this.stormFilter) {
+          this.stormFilter.frequency.setTargetAtTime(260 + this.stormIntensity * 420, this.ctx.currentTime, 0.4);
+        }
       }
     }
     /**
@@ -258,7 +310,646 @@
       gain.connect(this.ctx.destination);
       src.start(0);
     }
+    playWeaponSfx(kind) {
+      if (!this.unlocked || this.settings.muted || !this.ctx) return;
+      if (kind === "thrust") {
+        this.playSfx("spear", 0.09, 0.72);
+      } else if (kind === "sweep") {
+        this.playSfx("spear", 0.06, 0.85);
+        this.playSfx("rope", 0.1, 0.4);
+      } else if (kind === "heavy") {
+        this.playSfx("spear", 0.04, 1);
+        this.playTone(130, 0.16, "triangle", 0.11);
+      } else if (kind === "clash") {
+        this.playSfx("gate", 0.12, 0.32);
+        this.playTone(540, 0.1, "sine", 0.09);
+      } else if (kind === "parry") {
+        this.playSfx("chime", 0.04, 0.65);
+        this.playTone(880, 0.18, "sine", 0.12);
+      } else if (kind === "tether") {
+        this.playSfx("rope", 0.06, 0.85);
+        this.playTone(330, 0.12, "triangle", 0.07);
+      } else if (kind === "harpoon") {
+        this.playSfx("spear", 0.05, 0.9);
+        this.playSfx("splash", 0.1, 0.45);
+      }
+    }
+    playTone(freq, durSec, type, maxGain) {
+      if (!this.ctx || this.settings.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(1e-3, now);
+      g.gain.exponentialRampToValueAtTime(maxGain * this.settings.sfxVolume, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(5e-4, now + durSec);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + durSec + 0.02);
+    }
   };
+
+  // src/weapons.ts
+  var WEAPON_SPECS = {
+    boatwright: {
+      id: "boatwright",
+      equipmentId: "short_spear",
+      name: "Boatwright's Spear",
+      description: "Practical ash-and-copper spear for measured thrusts, parries, and lever prying.",
+      lengthPx: 30,
+      lightDamage: 1,
+      heavyDamage: 2,
+      thrustDuration: 0.28,
+      heavyDuration: 0.44,
+      canTether: false,
+      canAnchorCurrent: false,
+      canDisruptResonant: false,
+      headColor: 14198904,
+      trimColor: 12089931,
+      shaftColor: 7029032
+    },
+    tethered: {
+      id: "tethered",
+      equipmentId: "tethered_spear",
+      name: "Tethered Spear",
+      description: "Weighted hooked head on coiled fibre cord; snags floating crates and pulls distant bells/latches.",
+      lengthPx: 34,
+      lightDamage: 1,
+      heavyDamage: 3,
+      thrustDuration: 0.28,
+      heavyDuration: 0.42,
+      canTether: true,
+      canAnchorCurrent: false,
+      canDisruptResonant: false,
+      headColor: 15780232,
+      trimColor: 14258764,
+      shaftColor: 7489323
+    },
+    harpoon: {
+      id: "harpoon",
+      equipmentId: "reinforced_harpoon",
+      name: "Reinforced Harpoon",
+      description: "Barbed bronze sea-harpoon; resists deep underwater currents while guarding and pierces stone locks.",
+      lengthPx: 37,
+      lightDamage: 2,
+      heavyDamage: 3,
+      thrustDuration: 0.29,
+      heavyDuration: 0.45,
+      canTether: true,
+      canAnchorCurrent: true,
+      canDisruptResonant: false,
+      headColor: 10284786,
+      trimColor: 15120490,
+      shaftColor: 5191726
+    },
+    resonant: {
+      id: "resonant",
+      equipmentId: "resonant_spearhead",
+      name: "Resonant Spearhead",
+      description: "Tuning-forked quartz & bronze blade; disrupts Keeper constructs mid-telegraph across eras.",
+      lengthPx: 39,
+      lightDamage: 2,
+      heavyDamage: 4,
+      thrustDuration: 0.26,
+      heavyDuration: 0.42,
+      canTether: true,
+      canAnchorCurrent: true,
+      canDisruptResonant: true,
+      headColor: 14661887,
+      trimColor: 16769692,
+      shaftColor: 6045234
+    }
+  };
+  function createCombatMotionState() {
+    return {
+      attackKind: "thrust",
+      phase: "idle",
+      phaseTimer: 0,
+      comboStep: 0,
+      guarding: false,
+      guardHeldSec: 0,
+      parryFlashTimer: 0,
+      hitCreatureIdsThisSwing: /* @__PURE__ */ new Set()
+    };
+  }
+  function computeAttachedWeaponPose(px, py, facing, mode, vx, timeAcc, combat) {
+    const dir = facing >= 0 ? 1 : -1;
+    const baseAngle = dir > 0 ? 0 : Math.PI;
+    if (combat.phase !== "idle") {
+      if (combat.phase === "anticipation") {
+        const pullAngle = combat.attackKind === "heavy" || combat.attackKind === "sweep" ? baseAngle - dir * 0.85 : baseAngle - dir * 0.2;
+        return {
+          gripX: px - dir * 5,
+          gripY: py - 19,
+          angleRad: pullAngle,
+          extendPx: -6,
+          sheathed: false
+        };
+      }
+      if (combat.phase === "active") {
+        const thrustAngle = combat.attackKind === "sweep" ? baseAngle + dir * (0.35 - combat.phaseTimer * 3.5) : combat.attackKind === "heavy" ? baseAngle + dir * 0.14 : baseAngle;
+        return {
+          gripX: px + dir * (combat.attackKind === "heavy" ? 12 : 9),
+          gripY: py - 18,
+          angleRad: thrustAngle,
+          extendPx: combat.attackKind === "heavy" ? 14 : 11,
+          sheathed: false
+        };
+      }
+      return {
+        gripX: px + dir * 4,
+        gripY: py - 17,
+        angleRad: baseAngle + dir * 0.28,
+        extendPx: 3,
+        sheathed: false
+      };
+    }
+    if (combat.guarding) {
+      return {
+        gripX: px + dir * 7,
+        gripY: py - 21,
+        angleRad: dir > 0 ? -Math.PI * 0.42 : -Math.PI * 0.58,
+        extendPx: 0,
+        sheathed: false
+      };
+    }
+    if (mode === "climb" || mode === "ledge" || mode === "swing") {
+      return {
+        gripX: px - dir * 2,
+        gripY: py - 18,
+        angleRad: dir > 0 ? -Math.PI * 0.68 : -Math.PI * 0.32,
+        extendPx: -4,
+        sheathed: true
+      };
+    }
+    if (mode === "swim") {
+      return {
+        gripX: px + dir * 2,
+        gripY: py - 14 + Math.sin(timeAcc * 4) * 1.5,
+        angleRad: baseAngle + dir * 0.08,
+        extendPx: 2,
+        sheathed: false
+      };
+    }
+    const walkBob = Math.abs(vx) > 12 ? Math.sin(timeAcc * 11) * 1.8 : Math.sin(timeAcc * 2.2) * 0.8;
+    return {
+      gripX: px + dir * 2,
+      gripY: (mode === "crouch" ? py - 12 : py - 16) + walkBob,
+      angleRad: dir > 0 ? -0.32 : Math.PI + 0.32,
+      extendPx: 0,
+      sheathed: false
+    };
+  }
+  function getActiveWeaponSegment(pose, spec) {
+    const reach = spec.lengthPx + pose.extendPx;
+    const ax = pose.gripX + Math.cos(pose.angleRad) * 6;
+    const ay = pose.gripY + Math.sin(pose.angleRad) * 6;
+    const bx = pose.gripX + Math.cos(pose.angleRad) * reach;
+    const by = pose.gripY + Math.sin(pose.angleRad) * reach;
+    return { ax, ay, bx, by };
+  }
+
+  // src/voiceScript.ts
+  var VOICE_SCRIPT = {
+    // === PROLOGUE / VETRAVATI OPENING ===
+    vo_op_devaki_welcome: {
+      id: "vo_op_devaki_welcome",
+      speaker: "Devaki",
+      emotion: "warm, mildly teasing, observant",
+      cue: "Terrace morning, greeting apprentice before inspecting the northern sluice",
+      text: "Still smelling of cedar shavings, Ila? The festival weavers finished an hour ago\u2014and the northern sluice is muttering to itself again.",
+      durationHintSec: 6.2
+    },
+    vo_op_ila_reply: {
+      id: "vo_op_ila_reply",
+      speaker: "Ila",
+      emotion: "grounded, defensive, affectionate",
+      cue: "Ila replies while lacing her surveyor wrist-cord",
+      text: "I was tightening Kashi\u2019s ferry ribs before dawn, Devaki. A sluice gate cannot mutter\u2014someone probably wedged river reeds into the bronze teeth.",
+      durationHintSec: 6.5
+    },
+    vo_op_devaki_tease: {
+      id: "vo_op_devaki_tease",
+      speaker: "Devaki",
+      emotion: "dry humour, serious turn",
+      cue: "Devaki gestures east across the terraced roofs",
+      text: "River reeds do not push water uphill, apprentice. Meet me at the stepped reservoir once you repair the workshop tether.",
+      durationHintSec: 5.8
+    },
+    vo_op_dream_child: {
+      id: "vo_op_dream_child",
+      speaker: "Child by the Well",
+      emotion: "quiet, puzzled, innocent",
+      cue: "Market courtyard near dry gutter",
+      text: "Last night I dreamed the whole city learned to breathe underwater\u2014only our stars stayed behind above the waves, trying to remember our names.",
+      durationHintSec: 6.8
+    },
+    vo_op_kashi_morning: {
+      id: "vo_op_kashi_morning",
+      speaker: "Kashi the Potter",
+      emotion: "cheerful shifting to perplexed",
+      cue: "Kashi painting terracotta festival jars",
+      text: "Morning, Ila! Look at that mirror tray\u2014my awning hangs upside down in the reflection even though the wind is still. Odd day for a celebration, isn\u2019t it?",
+      durationHintSec: 7
+    },
+    vo_op_reservoir_reverse: {
+      id: "vo_op_reservoir_reverse",
+      speaker: "Devaki",
+      emotion: "tense awe, urgent",
+      cue: "At the stepped reservoir when gate opens",
+      text: "See the plumb-line, Ila? The channel flows backward toward the wells. That is not silt\u2014something beneath Ananta Desha is unmaking the watershed.",
+      durationHintSec: 6.4
+    },
+    vo_op_dial_stars: {
+      id: "vo_op_dial_stars",
+      speaker: "Ila",
+      emotion: "breathless realization",
+      cue: "Celestial dial spins off-axis as stars vanish",
+      text: "The pointers locked onto empty sky... Devaki\u2014where did the morning constellations go? Look at the birds\u2014every flock is flying out to sea!",
+      durationHintSec: 6.6
+    },
+    vo_op_deluge_farewell: {
+      id: "vo_op_deluge_farewell",
+      speaker: "Devaki",
+      emotion: "urgent, tender, unyielding",
+      cue: "Flood surges across Vetravati; Devaki stays on the lower ghat steps",
+      text: "Take the east-quay ferry and keep your bow toward open horizon! People are still trapped beneath the potter\u2019s arcade\u2014I know these vaults better than anyone.",
+      durationHintSec: 7.2
+    },
+    vo_op_ila_protest: {
+      id: "vo_op_ila_protest",
+      speaker: "Ila",
+      emotion: "desperate, choked",
+      cue: "Ila shouting over breaking water",
+      text: "Devaki, the arches are splitting! You taught me never to leave a surveyor behind on a falling weir!",
+      durationHintSec: 5
+    },
+    vo_op_devaki_last: {
+      id: "vo_op_devaki_last",
+      speaker: "Devaki",
+      emotion: "steady, resonant across water",
+      cue: "Final parting before viaduct collapses",
+      text: "Read the currents, Ila. Hold what lives, not the stone! Every ending remembers a beginning\u2014now sail!",
+      durationHintSec: 5.6
+    },
+    // === VOYAGES I - VI ===
+    vo_voy1_ila_aftermath: {
+      id: "vo_voy1_ila_aftermath",
+      speaker: "Ila",
+      emotion: "exhausted, bewildered whisper",
+      cue: "Drifting past floating rooftops in Voyage I",
+      text: "Nothing left but roof beams and lantern oil... Vetravati was not flooded by rain. The sea simply stepped up and claimed the world.",
+      durationHintSec: 6.4
+    },
+    vo_voy1_wanderer_sight: {
+      id: "vo_voy1_wanderer_sight",
+      speaker: "Ila",
+      emotion: "hushed wonder",
+      cue: "First colossal Wanderer shadow glides beneath the skiff",
+      text: "Be still... look beneath the keel. Whatever swims down there is older than every bridge in Ananta Desha.",
+      durationHintSec: 5.4
+    },
+    vo_voy2_ketu_roots: {
+      id: "vo_voy2_ketu_roots",
+      speaker: "Ketu",
+      emotion: "dry humour, practical",
+      cue: "Entering the flooded banyan channels",
+      text: "Careful around those submerged knees, boatwright. Banyan roots hold grudges\u2014strike one fast and your ribs will sing louder than my paddle.",
+      durationHintSec: 6
+    },
+    vo_voy3_ketu_storm: {
+      id: "vo_voy3_ketu_storm",
+      speaker: "Ketu",
+      emotion: "focused, weathered calm",
+      cue: "Darkening squall approaching Observatory waters",
+      text: "Look west\u2014copper-bellied clouds and cross-swells! Drop the anchor when a crest towers ahead, or veer into the sea-stack lee to mend timber.",
+      durationHintSec: 6.6
+    },
+    vo_voy4_ila_mirror: {
+      id: "vo_voy4_ila_mirror",
+      speaker: "Ila",
+      emotion: "unsettled curiosity",
+      cue: "Mirror-still water reflecting spires not above the waves",
+      text: "Look at the water\u2019s surface\u2014a white palace reflects cleanly below, yet only open mist stands above it. Let me sound the Survey Instrument here.",
+      durationHintSec: 6.8
+    },
+    vo_voy5_ila_deep: {
+      id: "vo_voy5_ila_deep",
+      speaker: "Ila",
+      emotion: "determined",
+      cue: "Opposing current blocks approach to Abyssal Archive",
+      text: "This current runs straight out of an ancient trench gate. Drop anchor, dive below the hull, and free the sluice latch before we lose headway.",
+      durationHintSec: 6.4
+    },
+    vo_voy6_ketu_horizon: {
+      id: "vo_voy6_ketu_horizon",
+      speaker: "Ketu",
+      emotion: "reverent awe",
+      cue: "Broken sky and reversed waves in final approach",
+      text: "Half the sky is mirrored under our oars, Ila. Whatever that Keeper anchored below, it is bending the skin of the whole ocean.",
+      durationHintSec: 6
+    },
+    // === MAJOR REGIONS & CHARACTERS ===
+    vo_dc_instrument: {
+      id: "vo_dc_instrument",
+      speaker: "Ila",
+      emotion: "awed discovery",
+      cue: "Recovering the Survey Instrument",
+      text: "Devaki\u2019s spare brass resonator... It does not merely measure water. When tuned to these stone anchors, it calls a memory of the street back into solid shape.",
+      durationHintSec: 7
+    },
+    vo_cs_vana_memory: {
+      id: "vo_cs_vana_memory",
+      speaker: "Vana",
+      emotion: "shaken, earnest",
+      cue: "Meeting Orchard-Keepers after shifting canopy",
+      text: "My mother walked stone bridges under pine needles here, never banyans. How can two different pasts share one root?",
+      durationHintSec: 5.8
+    },
+    vo_obs_sentinel: {
+      id: "vo_obs_sentinel",
+      speaker: "Ila",
+      emotion: "steady resolve",
+      cue: "Entering the Meridian Sentinel hall",
+      text: "A bronze sentinel still guarding an empty sky. If I balance the two alignment seals across both realities, it will not need to strike.",
+      durationHintSec: 6.2
+    },
+    vo_sk_keeper_intro: {
+      id: "vo_sk_keeper_intro",
+      speaker: "The Keeper",
+      emotion: "measured, sorrowful, unwavering",
+      cue: "Meeting The Keeper in Salt Kingdom",
+      text: "Look closely at these pale terraces, surveyor. Three creations ago, my people sang to empty salt because no one kept the anchors lit. I swore nothing would end unremembered again.",
+      durationHintSec: 8.2
+    },
+    vo_sk_devaki_reunion: {
+      id: "vo_sk_devaki_reunion",
+      speaker: "Devaki",
+      emotion: "fierce relief, philosophical gravity",
+      cue: "Reuniting with Devaki in eastern salt court",
+      text: "Ila! You survived the weir\u2014and look at you, commanding currents like a master! Listen carefully: holding a dead palace upright is starving the living currents downstream.",
+      durationHintSec: 7.5
+    },
+    vo_ab_truth: {
+      id: "vo_ab_truth",
+      speaker: "Ila",
+      emotion: "quiet sorrow and clarity",
+      cue: "Archive Warden seals released",
+      text: "He did not bring the flood... Pralaya came as night follows noon. Yet by pinning one broken world in place, his anchors tear every neighbour\u2019s sea apart.",
+      durationHintSec: 7.2
+    },
+    vo_ls_markandeya: {
+      id: "vo_ls_markandeya",
+      speaker: "Markandeya",
+      emotion: "calm, timeless, warm",
+      cue: "Contemplative encounter before The Last Anchor",
+      text: "I too looked for dry footing upon endless water, child. A lamp does not mourn the oil it burns\u2014it gives its light and trusts the dawn.",
+      durationHintSec: 6.8
+    },
+    vo_ls_keeper_final: {
+      id: "vo_ls_keeper_final",
+      speaker: "The Keeper",
+      emotion: "breaking composure, pleading then quiet",
+      cue: "At The Last Anchor as seals release",
+      text: "If you unfasten this final brace, even the names on my salt pillars will wash smooth... Is forgetting truly the only mercy creation offers?",
+      durationHintSec: 6.8
+    },
+    vo_ls_ila_answer: {
+      id: "vo_ls_ila_answer",
+      speaker: "Ila",
+      emotion: "compassionate, clear",
+      cue: "Ila answers The Keeper before walking to the Leaf",
+      text: "Water does not forget what it touches\u2014it carries it onward into living hands. Come aboard our refuge, archivist, and teach us your stories before the tide turns.",
+      durationHintSec: 7.4
+    }
+  };
+  var BUNDLED_VOICE_FILES = /* @__PURE__ */ new Set([
+    "en/vo_op_devaki_welcome.mp3",
+    "en/vo_op_ila_reply.mp3",
+    "en/vo_op_devaki_tease.mp3",
+    "en/vo_op_kashi_morning.mp3",
+    "en/vo_leveldata_artisan_market_m1.mp3",
+    "en/vo_leveldata_artisan_market_d0.mp3",
+    "en/vo_op_dream_child.mp3",
+    "en/vo_leveldata_child_well_d0.mp3",
+    "en/vo_leveldata_boatwright_workshop_m0.mp3",
+    "en/vo_leveldata_boatwright_workshop_d0.mp3",
+    "en/vo_leveldata_weaver_meera_m0.mp3",
+    "en/vo_leveldata_weaver_meera_d0.mp3",
+    "en/vo_op_reservoir_reverse.mp3",
+    "en/vo_leveldata_devaki_m1.mp3",
+    "en/vo_leveldata_devaki_m2.mp3",
+    "en/vo_op_dial_stars.mp3",
+    "en/vo_op_reservoir_surge.mp3",
+    "en/vo_op_deluge_farewell.mp3",
+    "en/vo_op_ila_protest.mp3",
+    "en/vo_op_devaki_last.mp3",
+    "en/vo_regionsdata_refuge_ketu_refuge_0.mp3",
+    "en/vo_regionsdata_refuge_ketu_refuge_1.mp3",
+    "en/vo_regionsdata_refuge_stragglers_refuge_0.mp3",
+    "en/vo_regionsdata_refuge_artisan_refuge_0.mp3",
+    "en/vo_regionsdata_refuge_orchard_refuge_0.mp3",
+    "en/vo_regionsdata_refuge_scholar_refuge_0.mp3",
+    "en/vo_regionsdata_refuge_salt_refuge_0.mp3",
+    "en/vo_regionsdata_refuge_devaki_refuge_0.mp3",
+    "en/vo_regionsdata_refuge_devaki_refuge_1.mp3",
+    "en/vo_regionsdata_drowned_capital_dc_artisan_0.mp3",
+    "en/vo_regionsdata_drowned_capital_dc_artisan_1.mp3",
+    "en/vo_dc_instrument.mp3",
+    "en/vo_regionsdata_drowned_capital_dc_tanpura_node_0.mp3",
+    "en/vo_regionsdata_drowned_capital_dc_survey_node_0.mp3",
+    "en/vo_regionsdata_drowned_capital_dc_survey_node_1.mp3",
+    "en/vo_cs_vana_memory.mp3",
+    "en/vo_regionsdata_canopy_sea_cs_vana_1.mp3",
+    "en/vo_regionsdata_canopy_sea_cs_nav_mark_1_0.mp3",
+    "en/vo_regionsdata_sunken_observatory_obs_seal_2_0.mp3",
+    "en/vo_regionsdata_sunken_observatory_obs_seal_2_1.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_citizen_0.mp3",
+    "en/vo_sk_keeper_intro.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_keeper_1.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_keeper_2.mp3",
+    "en/vo_sk_devaki_reunion.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_devaki_1.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_devaki_2.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_stabilize_archive_0.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_ferry_rescue_0.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_ferry_rescue_1.mp3",
+    "en/vo_regionsdata_salt_kingdom_sk_sanctuary_archive_0.mp3",
+    "en/vo_ab_truth.mp3",
+    "en/vo_regionsdata_abyssal_archive_ab_seal_2_1.mp3",
+    "en/vo_regionsdata_last_shore_ls_markandeya_0.mp3",
+    "en/vo_regionsdata_last_shore_ls_markandeya_1.mp3",
+    "en/vo_regionsdata_last_shore_ls_markandeya_2.mp3",
+    "en/vo_ls_keeper_final.mp3",
+    "en/vo_ls_ila_answer.mp3",
+    "en/vo_regionsdata_last_shore_ls_keeper_final_2.mp3",
+    "en/vo_voyagedata_refuge_intro0.mp3",
+    "en/vo_voyagedata_refuge_disc_voy_ref_salvage_0.mp3",
+    "en/vo_voy1_ila_aftermath.mp3",
+    "en/vo_voyagedata_drowned_capital_dock_v1_repair_pier_0.mp3",
+    "en/vo_voyagedata_drowned_capital_disc_v1_rescue_stragglers_0.mp3",
+    "en/vo_voyagedata_drowned_capital_disc_v1_rescue_stragglers_1.mp3",
+    "en/vo_voy1_wanderer_sight.mp3",
+    "en/vo_voyagedata_drowned_capital_disc_v1_belltower_0.mp3",
+    "en/vo_voy2_ketu_roots.mp3",
+    "en/vo_voyagedata_canopy_sea_dock_v2_root_dock_0.mp3",
+    "en/vo_voyagedata_canopy_sea_disc_v2_lantern_crate_0.mp3",
+    "en/vo_voyagedata_canopy_sea_disc_v2_alt_grove_spire_0.mp3",
+    "en/vo_voy3_ketu_storm.mp3",
+    "en/vo_voyagedata_sunken_observatory_dock_v3_emergency_lee_0.mp3",
+    "en/vo_voyagedata_sunken_observatory_disc_v3_astrolabe_shard_0.mp3",
+    "en/vo_voyagedata_sunken_observatory_disc_v3_submerged_dome_0.mp3",
+    "en/vo_voyagedata_salt_kingdom_intro0.mp3",
+    "en/vo_voyagedata_salt_kingdom_dock_v4_resonance_buoy_0.mp3",
+    "en/vo_voy4_ila_mirror.mp3",
+    "en/vo_voyagedata_salt_kingdom_disc_v4_salt_cask_0.mp3",
+    "en/vo_voy5_ila_deep.mp3",
+    "en/vo_voyagedata_abyssal_archive_dock_v5_dive_trench_0.mp3",
+    "en/vo_voyagedata_abyssal_archive_disc_v5_wanderer_deep_0.mp3",
+    "en/vo_voy6_ketu_horizon.mp3",
+    "en/vo_voyagedata_last_shore_dock_v6_anchor_lee_0.mp3",
+    "en/vo_voyagedata_last_shore_disc_v6_keeper_echo_0.mp3",
+    "en/nar_vet_market_reflection.mp3",
+    "en/nar_vet_birds_depart.mp3",
+    "en/nar_dc_arrival.mp3",
+    "en/nar_dc_wanderer_sight.mp3",
+    "en/nar_cs_contradiction.mp3",
+    "en/nar_obs_rings.mp3",
+    "en/vo_obs_sentinel.mp3",
+    "en/nar_sk_stillness.mp3",
+    "en/nar_ab_descent.mp3",
+    "en/vo_ls_markandeya.mp3",
+    "en/vo_ref_ketu_first.mp3",
+    "en/vo_ref_ila_first.mp3",
+    "en/vo_ref_ketu_mid.mp3",
+    "en/vo_ref_ketu_marks_done.mp3",
+    "en/vo_ref_ketu_nila.mp3"
+  ]);
+  var TEXT_VOICE_FILE = {
+    "Still smelling of cedar shavings, Ila? The festival weavers finished an hour ago\u2014and the northern sluice is muttering to itself again.": "vo_op_devaki_welcome.mp3",
+    "I was tightening Kashi\u2019s ferry ribs before dawn, Devaki. A sluice gate cannot mutter\u2014someone probably wedged river reeds into the bronze teeth.": "vo_op_ila_reply.mp3",
+    "River reeds do not push water uphill, apprentice. Meet me at the stepped reservoir once you repair the workshop tether.": "vo_op_devaki_tease.mp3",
+    "Morning, Ila! Look at that mirror tray\u2014my awning hangs upside down in the reflection even though the wind is still. Odd day for a celebration, isn\u2019t it?": "vo_op_kashi_morning.mp3",
+    "Fish in a dry gutter, upside-down reflections... I had better repair the workshop mooring rope and catch up with Devaki at the reservoir.": "vo_leveldata_artisan_market_m1.mp3",
+    "The wells are overflowing from underneath! Head for the high viaduct arches and the eastern ferry!": "vo_leveldata_artisan_market_d0.mp3",
+    "Last night I dreamed the whole city learned to breathe underwater\u2014only our stars stayed behind above the waves, trying to remember our names.": "vo_op_dream_child.mp3",
+    "Ila! My parents ran toward the east boat quay!": "vo_leveldata_child_well_d0.mp3",
+    "The mooring line by the east bollard snapped before sunrise\u2014with zero tension on it. Lash it back with your surveyor knots, Ila, and take care near the weir.": "vo_leveldata_boatwright_workshop_m0.mp3",
+    "Ila! The eastern ferry is still afloat\u2014go!": "vo_leveldata_boatwright_workshop_d0.mp3",
+    "I hung the saffron cloths before dawn, yet every bird in the river marsh rose together and flew east out over open sea. Have you ever seen them abandon festival grain?": "vo_leveldata_weaver_meera_m0.mp3",
+    "Run east! Don\u2019t look back at the lower terraces!": "vo_leveldata_weaver_meera_d0.mp3",
+    "See the plumb-line, Ila? The channel flows backward toward the wells. That is not silt\u2014something beneath Ananta Desha is unmaking the watershed.": "vo_op_reservoir_reverse.mp3",
+    "Climb to the copper sluice wheel on the center island and open the Water Gate. Then inspect the Celestial Dial on the eastern terrace.": "vo_leveldata_devaki_m1.mp3",
+    "Understood, Devaki. I will check the gate and the dial right away.": "vo_leveldata_devaki_m2.mp3",
+    "The pointers locked onto empty sky... Devaki\u2014where did the morning constellations go? Look at the birds\u2014every flock is flying out to sea!": "vo_op_dial_stars.mp3",
+    "The reservoir water is surging upward through the stone wells! Something is wrong\u2014Devaki!": "vo_op_reservoir_surge.mp3",
+    "Take the east-quay ferry and keep your bow toward open horizon! People are still trapped beneath the potter\u2019s arcade\u2014I know these vaults better than anyone.": "vo_op_deluge_farewell.mp3",
+    "Devaki, the arches are splitting! You taught me never to leave a surveyor behind on a falling weir!": "vo_op_ila_protest.mp3",
+    "Read the currents, Ila. Hold what lives, not the stone! Every ending remembers a beginning\u2014now sail!": "vo_op_devaki_last.mp3",
+    "Welcome aboard the finest collection of floating teak left in Ananta Desha, Ila! Not much for stone foundations, mind you, but it floats.": "vo_regionsdata_refuge_ketu_refuge_0.mp3",
+    "If you spot any of my three brass Navigation Marks out in the deep channels, bring word back. Whenever you\u2019re ready to sail, cast off from the eastern pier!": "vo_regionsdata_refuge_ketu_refuge_1.mp3",
+    "If you hadn\u2019t spotted our lantern off Vetravati\u2019s east gate, we would have drifted straight into the outer eddy. Now my daughter helps Ketu splice spare rigging!": "vo_regionsdata_refuge_stragglers_refuge_0.mp3",
+    "Our kilns are dry, yet our hands remember every curve of Vetravati clay. If you ever find my grandfather\u2019s cedar tanpura beneath the drowned arches, we can play again.": "vo_regionsdata_refuge_artisan_refuge_0.mp3",
+    "We planted banyan saplings in clay tubs on the eastern raft. Even if the old groves are gone, their roots remember how to grow.": "vo_regionsdata_refuge_orchard_refuge_0.mp3",
+    "We strung bronze astrolabe chimes above the workshop raft. Even without fixed stars, we can still chart the living currents.": "vo_regionsdata_refuge_scholar_refuge_0.mp3",
+    "Ketu\u2019s brother! Tell him the Salt Ferry finally broke free of the Keeper\u2019s tide-lock\u2014and we brought our own lantern rigging to share!": "vo_regionsdata_refuge_salt_refuge_0.mp3",
+    "I am proud of what you have built here, Ila. A refuge does not freeze the past\u2014it carries people forward.": "vo_regionsdata_refuge_devaki_refuge_0.mp3",
+    "Whatever waits at The Last Shore, remember: what we preserve must never imprison the living.": "vo_regionsdata_refuge_devaki_refuge_1.mp3",
+    "Ila! You materialized the old archway with that copper instrument\u2014we thought it collapsed forever!": "vo_regionsdata_drowned_capital_dc_artisan_0.mp3",
+    "Come to the ferry. Ketu is building a floating refuge in calmer waters.": "vo_regionsdata_drowned_capital_dc_artisan_1.mp3",
+    "Devaki\u2019s spare brass resonator... It does not merely measure water. When tuned to these stone anchors, it calls a memory of the street back into solid shape.": "vo_dc_instrument.mp3",
+    "Kashi\u2019s grandfather\u2019s cedar tanpura, sealed in an oiled wax cloth! Kashi will be overjoyed at the Floating Refuge.": "vo_regionsdata_drowned_capital_dc_tanpura_node_0.mp3",
+    "This stone tablet describes Vetravati standing beneath green banyan canopies where our river flowed north\u2014dated before our city was ever founded.": "vo_regionsdata_drowned_capital_dc_survey_node_0.mp3",
+    "Let us chart a course east to The Canopy Sea!": "vo_regionsdata_drowned_capital_dc_survey_node_1.mp3",
+    "My mother walked stone bridges under pine needles here, never banyans. How can two different pasts share one root?": "vo_cs_vana_memory.mp3",
+    "Two incompatible memories in the same forest... Come aboard our refuge. Take this Reinforced Banyan Rope\u2014and let us investigate the Sunken Observatory.": "vo_regionsdata_canopy_sea_cs_vana_1.mp3",
+    "One of Ketu\u2019s copper channel marks\u2014still gleaming amid the submerged banyan roots!": "vo_regionsdata_canopy_sea_cs_nav_mark_1_0.mp3",
+    "The Meridian Sentinel\u2019s bronze rings have quieted! Look at the star charts beneath its pedestal\u2014these constellations never existed in our sky.": "vo_regionsdata_sunken_observatory_obs_seal_2_0.mp3",
+    "They belong to previous creations. And the Bronze Current Vane points directly toward a pale shore to the southeast: The Salt Kingdom.": "vo_regionsdata_sunken_observatory_obs_seal_2_1.mp3",
+    "Look\u2014the brine lamps never gutter, and the morning bell never strikes noon. Wait... how many days has it been morning?": "vo_regionsdata_salt_kingdom_sk_citizen_0.mp3",
+    "Look closely at these pale terraces, surveyor. Three creations ago, my people sang to empty salt because no one kept the anchors lit. I swore nothing would end unremembered again.": "vo_sk_keeper_intro.mp3",
+    "It is breathtaking... yet the water outside is stagnant, and living currents are tearing apart the neighbouring seas.": "vo_regionsdata_salt_kingdom_sk_keeper_1.mp3",
+    "Every world vanishes if no one holds it fast. Help stabilize the northern archive ahead, and see what preservation can save.": "vo_regionsdata_salt_kingdom_sk_keeper_2.mp3",
+    "Ila! You survived the weir\u2014and look at you, commanding currents like a master! Listen carefully: holding a dead palace upright is starving the living currents downstream.": "vo_sk_devaki_reunion.mp3",
+    "Devaki! You\u2019re alive! I searched everywhere for you!": "vo_regionsdata_salt_kingdom_sk_devaki_1.mp3",
+    "Saving people and freezing stone in place are never the same goal. Take this Sealed Air Vessel\u2014and weave resonant quartz onto your spear before diving into the Abyssal Archive.": "vo_regionsdata_salt_kingdom_sk_devaki_2.mp3",
+    "The stone pillars stand crisp and unbroken\u2014yet wait... the outer canal behind the palace just went dead still, trapping a ferry below!": "vo_regionsdata_salt_kingdom_sk_stabilize_archive_0.mp3",
+    "The stagnant wall dropped\u2014our oars catch the current again! Thank you, surveyor! Tell Ketu his sister Nila is alive and sailing for his refuge!": "vo_regionsdata_salt_kingdom_sk_ferry_rescue_0.mp3",
+    "We lost the frozen reconstruction, yet every person aboard the ferry is safe. Devaki is waiting on the eastern court ahead.": "vo_regionsdata_salt_kingdom_sk_ferry_rescue_1.mp3",
+    "With this older channel open to the tide, a single bounded sanctuary can endure peacefully without choking the outer ocean.": "vo_regionsdata_salt_kingdom_sk_sanctuary_archive_0.mp3",
+    "He did not bring the flood... Pralaya came as night follows noon. Yet by pinning one broken world in place, his anchors tear every neighbour\u2019s sea apart.": "vo_ab_truth.mp3",
+    "With the Relay Buoy, we can steer past the destabilized tides toward The Last Shore.": "vo_regionsdata_abyssal_archive_ab_seal_2_1.mp3",
+    "You have travelled far across dissolved waters, young surveyor. Tell me\u2014when the shore vanishes, what remains?": "vo_regionsdata_last_shore_ls_markandeya_0.mp3",
+    "The people we carried... and the memory of what we built together.": "vo_regionsdata_last_shore_ls_markandeya_1.mp3",
+    "Preservation clings to the wave; acceptance trusts the ocean. Release the Last Anchor, and walk gently toward the quiet dawn ahead.": "vo_regionsdata_last_shore_ls_markandeya_2.mp3",
+    "If you unfasten this final brace, even the names on my salt pillars will wash smooth... Is forgetting truly the only mercy creation offers?": "vo_ls_keeper_final.mp3",
+    "Water does not forget what it touches\u2014it carries it onward into living hands. Come aboard our refuge, archivist, and teach us your stories before the tide turns.": "vo_ls_ila_answer.mp3",
+    "...Perhaps a memory held in stone is heavier than one carried in living hands. Do what you must, surveyor.": "vo_regionsdata_last_shore_ls_keeper_final_2.mp3",
+    "The Refuge lantern beacons flicker softly on the western water.": "vo_voyagedata_refuge_intro0.mp3",
+    "Good dry planks for Ketu\u2019s raft extensions.": "vo_voyagedata_refuge_disc_voy_ref_salvage_0.mp3",
+    "Nothing left but roof beams and lantern oil... Vetravati was not flooded by rain. The sea simply stepped up and claimed the world.": "vo_voy1_ila_aftermath.mp3",
+    "A moment to wedge oakum into the hull seams. Use [S] / Down anytime to drop anchor and steady the bow.": "vo_voyagedata_drowned_capital_dock_v1_repair_pier_0.mp3",
+    "Over here! Our rudder snapped against the market gate\u2014make room beside your lantern!": "vo_voyagedata_drowned_capital_disc_v1_rescue_stragglers_0.mp3",
+    "Hold my rope and step aboard slowly. Ketu is gathering survivors at a floating refuge.": "vo_voyagedata_drowned_capital_disc_v1_rescue_stragglers_1.mp3",
+    "Be still... look beneath the keel. Whatever swims down there is older than every bridge in Ananta Desha.": "vo_voy1_wanderer_sight.mp3",
+    "Only the brass finial of the south watchtower still breaks water. Devaki... please hold on.": "vo_voyagedata_drowned_capital_disc_v1_belltower_0.mp3",
+    "Careful around those submerged knees, boatwright. Banyan roots hold grudges\u2014strike one fast and your ribs will sing louder than my paddle.": "vo_voy2_ketu_roots.mp3",
+    "The driftwood jam snapped loose! The channel east into the Canopy Sea runs free again.": "vo_voyagedata_canopy_sea_dock_v2_root_dock_0.mp3",
+    "Tough aerial fibre\u2014perfect for reinforcing climbing lines.": "vo_voyagedata_canopy_sea_disc_v2_lantern_crate_0.mp3",
+    "Chisel marks beneath three fathoms of water\u2014older than any timber carpenter in Vetravati.": "vo_voyagedata_canopy_sea_disc_v2_alt_grove_spire_0.mp3",
+    "Look west\u2014copper-bellied clouds and cross-swells! Drop the anchor when a crest towers ahead, or veer into the sea-stack lee to mend timber.": "vo_voy3_ketu_storm.mp3",
+    "Catch your breath under the stone lee, Ila! Nail those loose strakes before we breast the second squall.": "vo_voyagedata_sunken_observatory_dock_v3_emergency_lee_0.mp3",
+    "This brass ring belongs to a sunken meridian table ahead.": "vo_voyagedata_sunken_observatory_disc_v3_astrolabe_shard_0.mp3",
+    "Look east through the lightning\u2014astronomical rings rising straight out of the storm trench!": "vo_voyagedata_sunken_observatory_disc_v3_submerged_dome_0.mp3",
+    "Even the waves have stopped here... Wait\u2014why are spires reflected in water beneath an empty sky?": "vo_voyagedata_salt_kingdom_intro0.mp3",
+    "Look\u2014in the Remembered World [Q], that stone barrier parts into a grand salt-arch canal!": "vo_voyagedata_salt_kingdom_dock_v4_resonance_buoy_0.mp3",
+    "Look at the water\u2019s surface\u2014a white palace reflects cleanly below, yet only open mist stands above it. Let me sound the Survey Instrument here.": "vo_voy4_ila_mirror.mp3",
+    "Preserved perfectly in mineral salt\u2014like nothing ever aged here.": "vo_voyagedata_salt_kingdom_disc_v4_salt_cask_0.mp3",
+    "This current runs straight out of an ancient trench gate. Drop anchor, dive below the hull, and free the sluice latch before we lose headway.": "vo_voy5_ila_deep.mp3",
+    "The bronze sluice valve dropped cleanly! The opposing outflow just subsided.": "vo_voyagedata_abyssal_archive_dock_v5_dive_trench_0.mp3",
+    "It remembers the current paths better than any compass. Look how the dark water glows along its wake.": "vo_voyagedata_abyssal_archive_disc_v5_wanderer_deep_0.mp3",
+    "Half the sky is mirrored under our oars, Ila. Whatever that Keeper anchored below, it is bending the skin of the whole ocean.": "vo_voy6_ketu_horizon.mp3",
+    "Sky below, ocean above... Stay steady, Ila. The Keeper\u2019s final anchor lies just beyond this reef.": "vo_voyagedata_last_shore_dock_v6_anchor_lee_0.mp3",
+    "Before this ocean, three heavens sang and vanished. Why blame a mortal archivist for hammering iron into memory to keep them?": "vo_voyagedata_last_shore_disc_v6_keeper_echo_0.mp3",
+    "The canal bowls are showing a starlit night sky even though the sun is up...": "nar_vet_market_reflection.mp3",
+    "Every heron and swift is flying straight out toward open water. What drove them east?": "nar_vet_birds_depart.mp3",
+    "Vetravati\u2019s western gate... Yesterday lanterns hung from these arches. Now fish drift through the upper windows.": "nar_dc_arrival.mp3",
+    "That gentle giant below doesn\u2019t mean harm. Wait\u2014the currents bend around its fins toward a lower canal.": "nar_dc_wanderer_sight.mp3",
+    "Pine beams woven straight through a banyan trunk\u2014as if two forests grew in the same place across different ages.": "nar_cs_contradiction.mp3",
+    "These brass rings align to constellations that never rotated over Ananta Desha.": "nar_obs_rings.mp3",
+    "A bronze sentinel still guarding an empty sky. If I balance the two alignment seals across both realities, it will not need to strike.": "vo_obs_sentinel.mp3",
+    "Not a ripple... Even the air tastes of dry salt, as if time caught its breath and refused to exhale.": "nar_sk_stillness.mp3",
+    "Deep water... Stay near the glowing air pockets and brace with the Harpoon if the trench pulls.": "nar_ab_descent.mp3",
+    "I too looked for dry footing upon endless water, child. A lamp does not mourn the oil it burns\u2014it gives its light and trusts the dawn.": "vo_ls_markandeya.mp3",
+    "More lamps lit on the stern tonight, Ila. Kashi\u2019s clay hearth already keeps the damp out of my knees\u2014and someone finally argues with me about rope knots.": "vo_ref_ketu_first.mp3",
+    "That is half a harbour already, Ketu. Still... Devaki knew those reservoir arches better than anyone. I am not done looking for her.": "vo_ref_ila_first.mp3",
+    "Listen to that: orchard songs, pottery wheel humming, and scholars arguing over star charts on timber lashed from driftwood. Who needs sunken palaces?": "vo_ref_ketu_mid.mp3",
+    "All three of my brass Navigation Marks! With these bearings, Ananta Desha\u2019s sea lanes are charted anew.": "vo_ref_ketu_marks_done.mp3",
+    "Nila made it aboard safely! I owe you more than words can say, Ila.": "vo_ref_ketu_nila.mp3"
+  };
+  function lookupVoiceFileByText(text) {
+    if (!text) return null;
+    if (TEXT_VOICE_FILE[text]) return TEXT_VOICE_FILE[text];
+    const norm = text.replace(/’/g, "'");
+    for (const [k, v] of Object.entries(TEXT_VOICE_FILE)) {
+      if (k.replace(/’/g, "'") === norm) return v;
+    }
+    return null;
+  }
+  function voicedLine(id, overrides) {
+    const entry = VOICE_SCRIPT[id];
+    return {
+      id: entry.id,
+      speaker: entry.speaker,
+      text: entry.text,
+      emotion: entry.emotion,
+      cinematicCue: entry.cue,
+      voiceAsset: `${entry.id}.mp3`,
+      ...overrides
+    };
+  }
 
   // src/gameRules.ts
   var DEFAULT_KEYBINDINGS = {
@@ -302,6 +993,8 @@
   var DEFAULT_SETTINGS = {
     musicVolume: 0.7,
     sfxVolume: 0.8,
+    voiceVolume: 0.85,
+    voiceLanguage: "en",
     muted: false,
     reducedShake: false,
     reducedFlash: false,
@@ -316,7 +1009,7 @@
   };
   function createDefaultSave(slotId = 1) {
     return {
-      schemaVersion: 3,
+      schemaVersion: 4,
       slotId,
       savedAt: "",
       playTimeSeconds: 0,
@@ -335,6 +1028,11 @@
       materials: { timber: 3, fibre: 3, metal: 1, resin: 1 },
       boatLevel: 1,
       lanternLevel: 1,
+      activeWeapon: "boatwright",
+      completedVoyages: [],
+      collectedVoyageRewards: [],
+      seenNarrativeEvents: [],
+      voyageRescues: [],
       journalIds: ["fact_vetravati_deluge", "q_disappearing_stars"],
       sideQuests: {
         potter_instrument: "not_started",
@@ -431,6 +1129,27 @@
       save.savedAt || save.ropeRepaired || save.gateOpened || save.dialInspected || save.chapter1Completed || save.completedRegions.length > 0 || save.playTimeSeconds > 5
     );
   }
+  function getBestWeaponTier(equipment) {
+    if (equipment.includes("resonant_spearhead")) return "resonant";
+    if (equipment.includes("reinforced_harpoon")) return "harpoon";
+    if (equipment.includes("tethered_spear")) return "tethered";
+    return "boatwright";
+  }
+  function pointToSegmentDistance(px, py, ax, ay, bx, by) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq <= 1e-4) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+  function evaluateParryWindow(guardHeldSeconds, simplifiedTiming) {
+    const window2 = simplifiedTiming ? 0.34 : 0.2;
+    return guardHeldSeconds <= window2 ? "parry" : "block";
+  }
+  function clampHullCondition(hull, delta) {
+    return Math.max(0, Math.min(100, Math.round(hull + delta)));
+  }
   function hydrateSaveData(raw, slotId = 1) {
     const base = createDefaultSave(slotId);
     if (!raw || typeof raw !== "object") return base;
@@ -444,10 +1163,11 @@
         mergedKeys[k] = kb[k];
       }
     }
+    const equipment = Array.isArray(r.equipment) && r.equipment.length > 0 ? r.equipment : [...base.equipment];
     return {
       ...base,
       ...r,
-      schemaVersion: 3,
+      schemaVersion: 4,
       slotId: r.slotId === 2 || r.slotId === 3 ? r.slotId : slotId,
       savedAt: typeof r.savedAt === "string" ? r.savedAt : "",
       playTimeSeconds: Number.isFinite(r.playTimeSeconds) ? Math.max(0, r.playTimeSeconds) : 0,
@@ -457,7 +1177,12 @@
       unlockedRegions: Array.isArray(r.unlockedRegions) && r.unlockedRegions.length > 0 ? r.unlockedRegions : [...base.unlockedRegions],
       completedRegions: Array.isArray(r.completedRegions) ? r.completedRegions : [],
       rescuedSurvivors: Array.isArray(r.rescuedSurvivors) && r.rescuedSurvivors.length > 0 ? r.rescuedSurvivors : [...base.rescuedSurvivors],
-      equipment: Array.isArray(r.equipment) && r.equipment.length > 0 ? r.equipment : [...base.equipment],
+      equipment,
+      activeWeapon: r.activeWeapon === "tethered" || r.activeWeapon === "harpoon" || r.activeWeapon === "resonant" || r.activeWeapon === "boatwright" ? r.activeWeapon : getBestWeaponTier(equipment),
+      completedVoyages: Array.isArray(r.completedVoyages) ? r.completedVoyages : [],
+      collectedVoyageRewards: Array.isArray(r.collectedVoyageRewards) ? r.collectedVoyageRewards : [],
+      seenNarrativeEvents: Array.isArray(r.seenNarrativeEvents) ? r.seenNarrativeEvents : [],
+      voyageRescues: Array.isArray(r.voyageRescues) ? r.voyageRescues : [],
       journalIds: Array.isArray(r.journalIds) && r.journalIds.length > 0 ? r.journalIds : [...base.journalIds],
       navMarksFound: Array.isArray(r.navMarksFound) ? r.navMarksFound : [],
       sideQuests: r.sideQuests && typeof r.sideQuests === "object" ? { ...base.sideQuests, ...r.sideQuests } : { ...base.sideQuests },
@@ -476,6 +1201,8 @@
         ...s,
         musicVolume: Number.isFinite(s.musicVolume) ? Math.max(0, Math.min(1, s.musicVolume)) : DEFAULT_SETTINGS.musicVolume,
         sfxVolume: Number.isFinite(s.sfxVolume) ? Math.max(0, Math.min(1, s.sfxVolume)) : DEFAULT_SETTINGS.sfxVolume,
+        voiceVolume: Number.isFinite(s.voiceVolume) ? Math.max(0, Math.min(1, s.voiceVolume)) : DEFAULT_SETTINGS.voiceVolume,
+        voiceLanguage: s.voiceLanguage === "hi" || s.voiceLanguage === "te" ? s.voiceLanguage : "en",
         difficulty: s.difficulty === "story" || s.difficulty === "challenge" ? s.difficulty : "adventure",
         subtitleSize: s.subtitleSize === "small" || s.subtitleSize === "large" ? s.subtitleSize : "normal",
         keybindings: mergedKeys
@@ -534,8 +1261,20 @@
       desc: "Press [F] for a Lantern Flare that illuminates abyssal depths and deters Reef Stalkers & Echo Eaters."
     },
     short_spear: {
-      name: "Surveyor Short Spear",
-      desc: "Press [J] for Light Thrust, [K] for Heavy Strike, [L] to Dodge/Guard with brief invulnerability."
+      name: "Boatwright's Spear",
+      desc: "Ash-and-copper spear carried across every voyage. Left-Click / [J] thrusts; Right-Click / [L] parries or guards."
+    },
+    tethered_spear: {
+      name: "Tethered Spear",
+      desc: "Hooked point on braided banyan cord. Casts further to snag distant floating salvage, chimes, and wooden latches."
+    },
+    reinforced_harpoon: {
+      name: "Reinforced Harpoon",
+      desc: "Barbed bronze sea-harpoon. Hold Guard [Right-Click / L] underwater to anchor yourself against heavy currents."
+    },
+    resonant_spearhead: {
+      name: "Resonant Spearhead",
+      desc: "Tuning-forked quartz tip forged with Devaki\u2019s notes. Disrupts armoured Keeper constructs mid-telegraph."
     },
     current_vane: {
       name: "Bronze Current Vane",
@@ -571,6 +1310,27 @@
       desc: "Craft or reinforce the Air Vessel for extended deep-ocean diving.",
       cost: { metal: 2, fibre: 2, resin: 1 },
       apply: "air"
+    },
+    {
+      id: "craft_tethered_spear",
+      name: "Lash Tethered Spear",
+      desc: "Attach braided fibre cord to snag distant salvage and ring water latches from afar.",
+      cost: { fibre: 3, metal: 1 },
+      apply: "tethered_spear"
+    },
+    {
+      id: "craft_reinforced_harpoon",
+      name: "Forge Reinforced Harpoon",
+      desc: "Barbed bronze head allowing underwater current anchoring while guarding.",
+      cost: { metal: 3, timber: 2 },
+      apply: "reinforced_harpoon"
+    },
+    {
+      id: "craft_resonant_spearhead",
+      name: "Tune Resonant Spearhead",
+      desc: "Quartz-tipped resonant blade capable of interrupting Keeper constructs mid-lunge.",
+      cost: { metal: 2, resin: 3 },
+      apply: "resonant_spearhead"
     }
   ];
   var SIDE_QUESTS = [
@@ -763,6 +1523,18 @@
           ]
         },
         {
+          id: "stragglers_refuge",
+          name: "Hari & Canal Families",
+          spriteKey: "villager",
+          x: 185,
+          y: 288,
+          flipX: false,
+          requiresSurvivor: "Canal Stragglers",
+          dialogue: [
+            { speaker: "Hari", text: "If you hadn\u2019t spotted our lantern off Vetravati\u2019s east gate, we would have drifted straight into the outer eddy. Now my daughter helps Ketu splice spare rigging!" }
+          ]
+        },
+        {
           id: "artisan_refuge",
           name: "Kashi the Potter",
           spriteKey: "villager",
@@ -925,7 +1697,7 @@
           label: "Pick Up Brass Survey Instrument",
           rewardMaterials: { metal: 1 },
           dialogue: [
-            { speaker: "Ila", text: "This Survey Instrument hums in tune with the stone anchor beside me... as if the city\u2019s brickwork remembers standing whole." }
+            voicedLine("vo_dc_instrument")
           ]
         },
         {
@@ -1040,7 +1812,7 @@
           y: 226,
           flipX: true,
           dialogue: [
-            { speaker: "Vana", text: "When you shifted that root-anchor, we saw a pine orchard where our banyans stood! Yet my grandmother swore the capital was built of white salt, not red brick." },
+            voicedLine("vo_cs_vana_memory"),
             { speaker: "Ila", text: "Two incompatible memories in the same forest... Come aboard our refuge. Take this Reinforced Banyan Rope\u2014and let us investigate the Sunken Observatory." }
           ]
         }
@@ -1279,7 +2051,7 @@
           y: 204,
           flipX: true,
           dialogue: [
-            { speaker: "The Keeper", text: "You carry a Survey Instrument tuned to my anchors. Look around you\u2014not a single column of my home has crumbled to the deep." },
+            voicedLine("vo_sk_keeper_intro"),
             { speaker: "Ila", text: "It is breathtaking... yet the water outside is stagnant, and living currents are tearing apart the neighbouring seas." },
             { speaker: "The Keeper", text: "Every world vanishes if no one holds it fast. Help stabilize the northern archive ahead, and see what preservation can save." }
           ]
@@ -1292,9 +2064,9 @@
           y: 236,
           flipX: true,
           dialogue: [
-            { speaker: "Devaki", text: "Ila! You freed the Salt Ferry and crossed the tri-state bridge! The current swept my raft into these pale terraces days ago." },
+            voicedLine("vo_sk_devaki_reunion"),
             { speaker: "Ila", text: "Devaki! You\u2019re alive! I searched everywhere for you!" },
-            { speaker: "Devaki", text: "Listen carefully\u2014saving people and freezing a world in stone are not the same goal. Take this Sealed Air Vessel and dive into the Abyssal Archive." }
+            { speaker: "Devaki", text: "Saving people and freezing stone in place are never the same goal. Take this Sealed Air Vessel\u2014and weave resonant quartz onto your spear before diving into the Abyssal Archive." }
           ]
         }
       ],
@@ -1476,8 +2248,8 @@
           rewardMaterials: { metal: 3, resin: 3 },
           unlockJournal: "fact_abyssal_truth",
           dialogue: [
-            { speaker: "Ila", text: "The Archive Warden stands down... and the deep carvings tell the whole truth. The Keeper did not drown the world\u2014Pralaya is the turning of an age." },
-            { speaker: "Ila", text: "Yet his refusal to let go is tearing apart the survivors\u2019 ocean. With the Relay Buoy, we can reach The Last Shore." }
+            voicedLine("vo_ab_truth"),
+            { speaker: "Ila", text: "With the Relay Buoy, we can steer past the destabilized tides toward The Last Shore." }
           ]
         }
       ]
@@ -1583,9 +2355,9 @@
           y: 248,
           flipX: true,
           dialogue: [
-            { speaker: "The Keeper", text: "If you release these three seals, the last physical stones of my creation will dissolve into the tide... Have you no fear of forgetting?" },
-            { speaker: "Ila", text: "We will not forget. We carry the stories, the craft, and the living people who still need a tomorrow." },
-            { speaker: "The Keeper", text: "...Perhaps a memory held in stone is heavier than one carried in the heart. Do what you must, surveyor." }
+            voicedLine("vo_ls_keeper_final"),
+            voicedLine("vo_ls_ila_answer"),
+            { speaker: "The Keeper", text: "...Perhaps a memory held in stone is heavier than one carried in living hands. Do what you must, surveyor." }
           ]
         }
       ],
@@ -1652,6 +2424,13 @@
       __publicField(this, "nhDesc", document.getElementById("nh-desc"));
       __publicField(this, "btnNhSail", document.getElementById("btn-nh-sail"));
       __publicField(this, "btnNhStay", document.getElementById("btn-nh-stay"));
+      __publicField(this, "btnVoiceReplay", document.getElementById("btn-voice-replay"));
+      __publicField(this, "letterboxTop", document.getElementById("letterbox-top"));
+      __publicField(this, "letterboxBottom", document.getElementById("letterbox-bottom"));
+      __publicField(this, "ambientCaption", document.getElementById("ambient-caption"));
+      __publicField(this, "ambSpeaker", document.getElementById("amb-speaker"));
+      __publicField(this, "ambText", document.getElementById("amb-text"));
+      __publicField(this, "ambientTimer", 0);
       __publicField(this, "nextHorizonTarget", null);
       __publicField(this, "hpMeter", document.getElementById("hp-meter"));
       __publicField(this, "hpFill", document.getElementById("hp-fill"));
@@ -1709,6 +2488,8 @@
       __publicField(this, "optSubtitle", document.getElementById("opt-subtitle"));
       __publicField(this, "optMusic", document.getElementById("opt-music"));
       __publicField(this, "optSfx", document.getElementById("opt-sfx"));
+      __publicField(this, "optVoice", document.getElementById("opt-voice"));
+      __publicField(this, "optVoiceLang", document.getElementById("opt-voice-lang"));
       __publicField(this, "optShake", document.getElementById("opt-shake"));
       __publicField(this, "optFlash", document.getElementById("opt-flash"));
       __publicField(this, "optBreath", document.getElementById("opt-breath"));
@@ -1768,6 +2549,10 @@
         this.handlers.onToTitle();
       });
       this.dialogueBox.addEventListener("click", () => this.handlers.onDialogueAdvance());
+      this.btnVoiceReplay.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.handlers.onVoiceReplay?.();
+      });
       this.btnRevealSail.addEventListener("click", () => {
         this.hideTitleReveal(true);
         this.handlers.onRevealSail();
@@ -1800,6 +2585,8 @@
           subtitleSize: this.optSubtitle.value,
           musicVolume: Number(this.optMusic.value) / 100,
           sfxVolume: Number(this.optSfx.value) / 100,
+          voiceVolume: Number(this.optVoice.value) / 100,
+          voiceLanguage: this.optVoiceLang.value || "en",
           reducedShake: this.optShake.checked,
           reducedFlash: this.optFlash.checked,
           extendedBreath: this.optBreath.checked,
@@ -1815,6 +2602,8 @@
       this.optSubtitle.addEventListener("change", emitSettings);
       this.optMusic.addEventListener("input", emitSettings);
       this.optSfx.addEventListener("input", emitSettings);
+      this.optVoice.addEventListener("input", emitSettings);
+      this.optVoiceLang.addEventListener("change", emitSettings);
       this.optShake.addEventListener("change", emitSettings);
       this.optFlash.addEventListener("change", emitSettings);
       this.optBreath.addEventListener("change", emitSettings);
@@ -1901,6 +2690,8 @@
       this.optSubtitle.value = this.settings.subtitleSize;
       this.optMusic.value = String(Math.round(this.settings.musicVolume * 100));
       this.optSfx.value = String(Math.round(this.settings.sfxVolume * 100));
+      this.optVoice.value = String(Math.round((this.settings.voiceVolume ?? 0.85) * 100));
+      this.optVoiceLang.value = this.settings.voiceLanguage || "en";
       this.optShake.checked = this.settings.reducedShake;
       this.optFlash.checked = this.settings.reducedFlash;
       this.optBreath.checked = this.settings.extendedBreath;
@@ -1979,8 +2770,20 @@
         this.hideTitleReveal(false);
         this.showInteractPrompt(null);
         this.showNextHorizonPrompt(null);
+        this.setLetterbox(false);
+        this.ambientCaption.classList.add("hidden");
         this.menuFocusIdx = 0;
       }
+    }
+    setLetterbox(active) {
+      this.letterboxTop.classList.toggle("active", active);
+      this.letterboxBottom.classList.toggle("active", active);
+    }
+    showAmbientCaption(speaker, text, durationSec = 4.6) {
+      this.ambSpeaker.textContent = speaker;
+      this.ambText.textContent = text;
+      this.ambientCaption.classList.remove("hidden");
+      this.ambientTimer = durationSec;
     }
     showNextHorizonPrompt(regionId) {
       this.nextHorizonTarget = regionId;
@@ -2046,6 +2849,12 @@
           this.toastBanner.classList.remove("visible");
         }
       }
+      if (this.ambientTimer > 0) {
+        this.ambientTimer -= dt;
+        if (this.ambientTimer <= 0) {
+          this.ambientCaption.classList.add("hidden");
+        }
+      }
     }
     showInteractPrompt(text) {
       if (!text) {
@@ -2056,9 +2865,12 @@
       }
     }
     showDialogue(line) {
-      this.dialogueSpeaker.textContent = line.speaker;
+      this.dialogueSpeaker.textContent = line.emotion ? `${line.speaker}  \xB7  ${line.emotion}` : line.speaker;
       this.dialogueText.textContent = line.text;
+      const hasVoice = Boolean(line.id || line.voiceAsset || lookupVoiceFileByText(line.text));
+      this.btnVoiceReplay.classList.toggle("hidden-ui", !hasVoice);
       this.dialogueBox.classList.remove("hidden");
+      this.ambientCaption.classList.add("hidden");
       this.showInteractPrompt(null);
     }
     hideDialogue() {
@@ -2268,6 +3080,11 @@
         <span class="mat-pill">RESIN: ${m.resin}</span>
       </div>
 
+      <div class="section-hdr">Active Weapon: ${WEAPON_SPECS[save.activeWeapon || "boatwright"].name}</div>
+      <div class="journal-entry">
+        <div class="journal-entry-body">${WEAPON_SPECS[save.activeWeapon || "boatwright"].description}</div>
+      </div>
+
       <div class="section-hdr">Equipment Unlocked</div>
       ${save.equipment.map(
         (eq) => `
@@ -2441,6 +3258,154 @@
       if (!this.titleReveal.classList.contains("hidden")) return this.titleReveal;
       if (!this.titleScreen.classList.contains("hidden")) return this.titleScreen;
       return null;
+    }
+  };
+
+  // src/voiceSystem.ts
+  var VoiceManager = class {
+    constructor(settings, hooks = {}) {
+      this.hooks = hooks;
+      __publicField(this, "activeAudio", null);
+      __publicField(this, "activeLineId", null);
+      __publicField(this, "lastLine", null);
+      __publicField(this, "playedOnceIds", /* @__PURE__ */ new Set());
+      __publicField(this, "missingAssetCache", /* @__PURE__ */ new Set());
+      __publicField(this, "settings");
+      __publicField(this, "paused", false);
+      this.settings = { ...settings };
+    }
+    updateSettings(settings) {
+      this.settings = { ...settings };
+      if (this.activeAudio) {
+        const targetVol = this.computeVolume();
+        this.activeAudio.volume = targetVol;
+      }
+    }
+    hydratePlayedLines(ids) {
+      this.playedOnceIds = new Set(ids);
+    }
+    getPlayedLines() {
+      return Array.from(this.playedOnceIds);
+    }
+    hasPlayed(id) {
+      return this.playedOnceIds.has(id);
+    }
+    getAssetUrl(line, lang = this.settings.voiceLanguage || "en") {
+      let file = line.voiceAsset || null;
+      if (!file && line.id) {
+        const idCandidate = `${line.id}.mp3`;
+        if (BUNDLED_VOICE_FILES.has(`${lang}/${idCandidate}`) || BUNDLED_VOICE_FILES.has(`en/${idCandidate}`)) {
+          file = idCandidate;
+        }
+      }
+      if (!file) {
+        file = lookupVoiceFileByText(line.text);
+      }
+      if (!file && line.id) {
+        file = `${line.id}.mp3`;
+      }
+      if (!file) return null;
+      if (file.startsWith("assets/") || file.startsWith("/")) return file;
+      return `assets/voice/${lang}/${file}`;
+    }
+    computeVolume() {
+      if (this.settings.muted) return 0;
+      const v = Number.isFinite(this.settings.voiceVolume) ? this.settings.voiceVolume : 0.85;
+      return Math.max(0, Math.min(1, v));
+    }
+    replayCurrent() {
+      if (!this.lastLine) return false;
+      return this.playLine({ ...this.lastLine, allowRepeat: true });
+    }
+    playLine(line) {
+      this.stop();
+      if (line.id && line.allowRepeat === false && this.playedOnceIds.has(line.id)) {
+        return false;
+      }
+      this.lastLine = line;
+      if (line.id) {
+        this.playedOnceIds.add(line.id);
+      }
+      const lang = this.settings.voiceLanguage || "en";
+      const url = this.getAssetUrl(line, lang);
+      const baseName = url ? url.split("/").pop() ?? "" : "";
+      const registryKey = `${lang}/${baseName}`;
+      const hasLocalAsset = Boolean(url && BUNDLED_VOICE_FILES.has(registryKey));
+      if (!url || !hasLocalAsset || this.missingAssetCache.has(url) || typeof Audio === "undefined") {
+        this.activeLineId = line.id ?? null;
+        this.hooks.onMusicDuck?.(true);
+        return false;
+      }
+      try {
+        const audio = new Audio(url);
+        audio.volume = this.computeVolume();
+        this.activeAudio = audio;
+        this.activeLineId = line.id ?? null;
+        this.paused = false;
+        this.hooks.onMusicDuck?.(true);
+        audio.addEventListener(
+          "error",
+          () => {
+            this.missingAssetCache.add(url);
+            if (this.activeAudio === audio) {
+              this.activeAudio = null;
+            }
+          },
+          { once: true }
+        );
+        audio.addEventListener(
+          "ended",
+          () => {
+            if (this.activeAudio === audio) {
+              const endedId = this.activeLineId ?? "";
+              this.activeAudio = null;
+              this.activeLineId = null;
+              this.hooks.onMusicDuck?.(false);
+              if (endedId) this.hooks.onPlaybackEnded?.(endedId);
+            }
+          },
+          { once: true }
+        );
+        audio.play().catch(() => {
+          this.missingAssetCache.add(url);
+          if (this.activeAudio === audio) {
+            this.activeAudio = null;
+          }
+        });
+        return true;
+      } catch {
+        this.hooks.onMusicDuck?.(false);
+        return false;
+      }
+    }
+    setPaused(paused) {
+      this.paused = paused;
+      if (!this.activeAudio) return;
+      if (paused && !this.activeAudio.paused) {
+        this.activeAudio.pause();
+      } else if (!paused && this.activeAudio.paused && this.activeLineId) {
+        this.activeAudio.play().catch(() => {
+        });
+      }
+    }
+    stop() {
+      if (this.activeAudio) {
+        try {
+          this.activeAudio.pause();
+          this.activeAudio.currentTime = 0;
+        } catch {
+        }
+        this.activeAudio = null;
+      }
+      this.activeLineId = null;
+      this.paused = false;
+      this.hooks.onMusicDuck?.(false);
+    }
+    isPlaying() {
+      return Boolean(this.activeAudio && !this.activeAudio.paused && !this.paused);
+    }
+    getActiveLineId() {
+      return this.activeLineId;
     }
   };
 
@@ -2689,6 +3654,19 @@
   ];
   var NPCS = [
     {
+      id: "devaki_morning_meet",
+      name: "Devaki",
+      spriteKey: "devaki",
+      x: 245,
+      y: 276,
+      flipX: true,
+      dialogueMorning: [
+        voicedLine("vo_op_devaki_welcome"),
+        voicedLine("vo_op_ila_reply"),
+        voicedLine("vo_op_devaki_tease")
+      ]
+    },
+    {
       id: "artisan_market",
       name: "Kashi the Potter",
       spriteKey: "villager",
@@ -2696,11 +3674,23 @@
       y: 288,
       flipX: true,
       dialogueMorning: [
-        { speaker: "Kashi the Potter", text: "Good morning, Ila! The festival lanterns are nearly strung. Did you see the canal fish jumping in the dry stone gutter?" },
-        { speaker: "Ila", text: "In a dry gutter? That makes no sense... Devaki is inspecting the stepped reservoir. I should hurry east." }
+        voicedLine("vo_op_kashi_morning"),
+        { speaker: "Ila", text: "Fish in a dry gutter, upside-down reflections... I had better repair the workshop mooring rope and catch up with Devaki at the reservoir." }
       ],
       dialogueDeluge: [
-        { speaker: "Kashi the Potter", text: "The wells are overflowing! Head for the high arches and the eastern ferry!" }
+        { speaker: "Kashi the Potter", text: "The wells are overflowing from underneath! Head for the high viaduct arches and the eastern ferry!" }
+      ]
+    },
+    {
+      id: "child_well",
+      name: "Child by the Well",
+      spriteKey: "villager",
+      x: 845,
+      y: 288,
+      flipX: false,
+      dialogueMorning: [voicedLine("vo_op_dream_child")],
+      dialogueDeluge: [
+        { speaker: "Child by the Well", text: "Ila! My parents ran toward the east boat quay!" }
       ]
     },
     {
@@ -2711,10 +3701,24 @@
       y: 284,
       flipX: false,
       dialogueMorning: [
-        { speaker: "Maran the Ropemaker", text: "The mooring line by the east bollard snapped in the night. With your surveyor knots, you can lash it back in no time." }
+        { speaker: "Maran the Ropemaker", text: "The mooring line by the east bollard snapped before sunrise\u2014with zero tension on it. Lash it back with your surveyor knots, Ila, and take care near the weir." }
       ],
       dialogueDeluge: [
         { speaker: "Maran the Ropemaker", text: "Ila! The eastern ferry is still afloat\u2014go!" }
+      ]
+    },
+    {
+      id: "weaver_meera",
+      name: "Meera the Festival Weaver",
+      spriteKey: "villager",
+      x: 1965,
+      y: 278,
+      flipX: true,
+      dialogueMorning: [
+        { speaker: "Meera", text: "I hung the saffron cloths before dawn, yet every bird in the river marsh rose together and flew east out over open sea. Have you ever seen them abandon festival grain?" }
+      ],
+      dialogueDeluge: [
+        { speaker: "Meera", text: "Run east! Don\u2019t look back at the lower terraces!" }
       ]
     },
     {
@@ -2725,15 +3729,14 @@
       y: 266,
       flipX: true,
       dialogueMorning: [
-        { speaker: "Devaki", text: "There you are, Ila. Listen closely\u2014the stepped reservoir is drawing water backwards, against the river current." },
+        voicedLine("vo_op_reservoir_reverse"),
         { speaker: "Devaki", text: "Climb to the copper sluice wheel on the center island and open the Water Gate. Then inspect the Celestial Dial on the eastern terrace." },
         { speaker: "Ila", text: "Understood, Devaki. I will check the gate and the dial right away." }
       ],
       dialogueDeluge: [
-        { speaker: "Devaki", text: "Ila! The whole basin is rising from beneath the earth\u2014this is no ordinary flood!" },
-        { speaker: "Devaki", text: "Take the canal ferry at the eastern quay and guide the survivors to open water. I am going back for the families on the lower steps!" },
-        { speaker: "Ila", text: "Devaki, wait\u2014come with me! You cannot stay down there!" },
-        { speaker: "Devaki", text: "Read the currents, Ila. Hold your course. Every ending remembers a beginning... Now go!" }
+        voicedLine("vo_op_deluge_farewell"),
+        voicedLine("vo_op_ila_protest"),
+        voicedLine("vo_op_devaki_last")
       ]
     }
   ];
@@ -3176,6 +4179,141 @@
     g.strokePath();
   }
 
+  // src/narrativeEvents.ts
+  var REGION_NARRATIVE_TRIGGERS = [
+    {
+      id: "nar_vet_market_reflection",
+      regionId: "vetravati_opening",
+      minX: 520,
+      maxX: 660,
+      mode: "walk_and_talk",
+      ambientSpeaker: "Ila",
+      ambientText: "The canal bowls are showing a starlit night sky even though the sun is up...",
+      lines: []
+    },
+    {
+      id: "nar_vet_birds_depart",
+      regionId: "vetravati_opening",
+      minX: 1850,
+      maxX: 2040,
+      mode: "walk_and_talk",
+      ambientSpeaker: "Ila",
+      ambientText: "Every heron and swift is flying straight out toward open water. What drove them east?",
+      lines: []
+    },
+    {
+      id: "nar_dc_arrival",
+      regionId: "drowned_capital",
+      minX: 165,
+      maxX: 300,
+      mode: "walk_and_talk",
+      ambientSpeaker: "Ila",
+      ambientText: "Vetravati\u2019s western gate... Yesterday lanterns hung from these arches. Now fish drift through the upper windows.",
+      lines: []
+    },
+    {
+      id: "nar_dc_wanderer_sight",
+      regionId: "drowned_capital",
+      minX: 630,
+      maxX: 780,
+      mode: "walk_and_talk",
+      ambientSpeaker: "Ila",
+      ambientText: "That gentle giant below doesn\u2019t mean harm. Wait\u2014the currents bend around its fins toward a lower canal.",
+      lines: []
+    },
+    {
+      id: "nar_cs_contradiction",
+      regionId: "canopy_sea",
+      minX: 980,
+      maxX: 1120,
+      mode: "walk_and_talk",
+      ambientSpeaker: "Ila",
+      ambientText: "Pine beams woven straight through a banyan trunk\u2014as if two forests grew in the same place across different ages.",
+      lines: []
+    },
+    {
+      id: "nar_obs_rings",
+      regionId: "sunken_observatory",
+      minX: 320,
+      maxX: 470,
+      mode: "walk_and_talk",
+      ambientSpeaker: "Ila",
+      ambientText: "These brass rings align to constellations that never rotated over Ananta Desha.",
+      lines: []
+    },
+    {
+      id: "nar_obs_sentinel_enter",
+      regionId: "sunken_observatory",
+      minX: 1035,
+      maxX: 1150,
+      mode: "cinematic_beat",
+      focusX: 1360,
+      focusY: 225,
+      lines: [voicedLine("vo_obs_sentinel")]
+    },
+    {
+      id: "nar_sk_stillness",
+      regionId: "salt_kingdom",
+      minX: 220,
+      maxX: 370,
+      mode: "walk_and_talk",
+      ambientSpeaker: "Ila",
+      ambientText: "Not a ripple... Even the air tastes of dry salt, as if time caught its breath and refused to exhale.",
+      lines: []
+    },
+    {
+      id: "nar_ab_descent",
+      regionId: "abyssal_archive",
+      minX: 280,
+      maxX: 430,
+      mode: "walk_and_talk",
+      ambientSpeaker: "Ila",
+      ambientText: "Deep water... Stay near the glowing air pockets and brace with the Harpoon if the trench pulls.",
+      lines: []
+    },
+    {
+      id: "nar_ls_markandeya_counsel",
+      regionId: "last_shore",
+      minX: 1010,
+      maxX: 1180,
+      mode: "cinematic_beat",
+      focusX: 1120,
+      focusY: 235,
+      lines: [voicedLine("vo_ls_markandeya")]
+    }
+  ];
+  var REFUGE_MILESTONE_CONVERSATIONS = [
+    {
+      id: "ref_ketu_first_return",
+      speaker: "Ketu",
+      requiresSurvivorCount: 2,
+      lines: [
+        {
+          id: "vo_ref_ketu_first",
+          speaker: "Ketu",
+          text: "More lamps lit on the stern tonight, Ila. Kashi\u2019s clay hearth already keeps the damp out of my knees\u2014and someone finally argues with me about rope knots."
+        },
+        {
+          id: "vo_ref_ila_first",
+          speaker: "Ila",
+          text: "That is half a harbour already, Ketu. Still... Devaki knew those reservoir arches better than anyone. I am not done looking for her."
+        }
+      ]
+    },
+    {
+      id: "ref_community_midgame",
+      speaker: "Ketu",
+      requiresSurvivorCount: 4,
+      lines: [
+        {
+          id: "vo_ref_ketu_mid",
+          speaker: "Ketu",
+          text: "Listen to that: orchard songs, pottery wheel humming, and scholars arguing over star charts on timber lashed from driftwood. Who needs sunken palaces?"
+        }
+      ]
+    }
+  ];
+
   // src/scenes/VetravatiScene.ts
   var ILA_SCALE = 0.155;
   var NPC_SCALE = 0.16;
@@ -3203,6 +4341,7 @@
       __publicField(this, "waterGateSprite");
       __publicField(this, "dialSprite");
       __publicField(this, "boatSprite");
+      __publicField(this, "spearSprite");
       __publicField(this, "repairedRopeVisual");
       // Player state
       __publicField(this, "player");
@@ -3421,6 +4560,10 @@
         });
         drawPlatformArchitecture(supportGraphics, def, NORMAL_WATER_Y);
       }
+      const devMorning = this.npcs.get("devaki_morning_meet");
+      if (devMorning) {
+        devMorning.sprite.setVisible(this.phase === "morning" && !this.ropeRepaired);
+      }
       this.drawClimbables();
     }
     drawClimbables() {
@@ -3473,7 +4616,7 @@
       this.dialSprite = this.add.sprite(INTERACTABLES.celestialDial.x, INTERACTABLES.celestialDial.y, "observatory_dial").setOrigin(0.5, 1).setScale(0.26).setDepth(7);
       this.boatSprite = this.add.sprite(this.boatX, this.boatY, "ferry_boat").setOrigin(0.5, 0.78).setScale(0.26).setDepth(11);
       for (const def of NPCS) {
-        const sp = this.add.sprite(def.x, def.y, def.spriteKey).setOrigin(0.5, 1).setScale(NPC_SCALE).setFlipX(Boolean(def.flipX)).setDepth(8);
+        const sp = this.add.sprite(def.x, def.y, def.spriteKey).setOrigin(0.5, 1).setScale(def.id === "child_well" ? 0.115 : NPC_SCALE).setFlipX(Boolean(def.flipX)).setDepth(8);
         this.npcs.set(def.id, { sprite: sp, x: def.x, y: def.y });
       }
     }
@@ -3519,6 +4662,7 @@
     }
     buildPlayer() {
       this.player = this.add.sprite(this.px, this.py, "ila_idle").setOrigin(0.5, 1).setScale(ILA_SCALE).setDepth(10);
+      this.spearSprite = this.add.sprite(this.px, this.py - 18, "px_spear").setOrigin(0.35, 0.5).setScale(0.9).setDepth(9.5);
       this.waterGraphics = this.add.graphics().setDepth(14);
       this.fxGraphics = this.add.graphics().setDepth(15);
       this.lightGraphics = this.add.graphics().setDepth(16);
@@ -3608,6 +4752,7 @@
     setPaused(paused) {
       if (!this.isPlaying) return;
       this.isPaused = paused;
+      this.deps.voice?.setPaused(paused);
       this.deps.ui.showPauseModal(paused, "Paused");
       this.deps.onScreenChange(paused ? "paused" : "playing");
       setTouchGamepadMode(paused ? "menu" : this.mode === "boat" ? "boat" : "play");
@@ -3632,9 +4777,11 @@
       if (this.dialogueQueue.length > 0) {
         const next = this.dialogueQueue.shift();
         this.deps.ui.showDialogue(next);
+        this.deps.voice?.playLine(next);
       } else {
         this.dialogueActive = false;
         this.deps.ui.hideDialogue();
+        this.deps.voice?.stop();
         const cb = this.onDialogueDone;
         this.onDialogueDone = null;
         if (cb) cb();
@@ -3648,6 +4795,7 @@
       this.vx = 0;
       const first = this.dialogueQueue.shift();
       this.deps.ui.showDialogue(first);
+      this.deps.voice?.playLine(first);
       this.deps.audio.playSfx("chime", 0.04, 0.4);
     }
     resetWorldState(fromSave, save) {
@@ -3690,6 +4838,10 @@
         dev.y = isDeluge ? 274 : 266;
         dev.sprite.setPosition(dev.x, dev.y);
       }
+      const devMorning = this.npcs.get("devaki_morning_meet");
+      if (devMorning) {
+        devMorning.sprite.setVisible(this.phase === "morning" && !this.ropeRepaired);
+      }
       this.drawClimbables();
       this.player.setPosition(this.px, this.py);
       this.cameras.main.centerOn(this.px + 60, this.py - 30);
@@ -3697,7 +4849,7 @@
     getSaveSnapshot() {
       return {
         ...this.deps.save,
-        schemaVersion: 2,
+        schemaVersion: 4,
         currentRegion: "vetravati_opening",
         phase: this.phase,
         checkpointX: Math.round(this.px),
@@ -3753,6 +4905,7 @@
       this.updateCollapsiblePlatforms(dt);
       this.updatePlayer(dt, input);
       this.updateBoatPhysics(dt, input);
+      this.checkNarrativeBeats();
       this.updateInteractables(input.interactJust);
       this.updateCamera(dt);
       this.updateAmbientEntities(dt);
@@ -3771,15 +4924,40 @@
       }
       const targetRain = this.phase === "deluge" || this.phase === "escaping" ? 1 : this.phase === "open_ocean" ? 0.22 : 0;
       this.rainIntensity = import_phaser.default.Math.Linear(this.rainIntensity, targetRain, dt * 0.7);
+      if (this.spearSprite) {
+        const dir = this.facing >= 0 ? 1 : -1;
+        const inBoat = this.mode === "boat";
+        this.spearSprite.setPosition(Math.round(this.px - dir * 2), Math.round(inBoat ? this.boatY - 22 : this.py - 18)).setFlipX(dir < 0).setAngle(dir > 0 ? -52 : 52).setVisible(!this.revealTriggered);
+      }
+      if (this.mode === "boat" && !this.revealTriggered && this.boatX >= 3980) {
+        this.deps.ui.setLetterbox(true);
+      }
       if (this.mode === "boat" && !this.revealTriggered && this.boatX >= 4220) {
         this.revealTriggered = true;
         this.phase = "open_ocean";
+        this.deps.voice?.stop();
         this.deps.audio.fadeMusicOut(2600);
         this.deps.audio.playSfx("chime", 0, 0.55);
         this.deps.onSaveProgress(this.getSaveSnapshot());
         this.deps.onScreenChange("reveal");
         setTouchGamepadMode("menu");
+        this.deps.ui.setLetterbox(false);
         this.deps.ui.showTitleReveal();
+      }
+    }
+    checkNarrativeBeats() {
+      const save = this.deps.save;
+      for (const trig of REGION_NARRATIVE_TRIGGERS) {
+        if (trig.regionId !== "vetravati_opening") continue;
+        if (this.px < trig.minX || this.px > trig.maxX) continue;
+        if (save.seenNarrativeEvents.includes(trig.id)) continue;
+        save.seenNarrativeEvents.push(trig.id);
+        this.deps.onSaveProgress(save);
+        if (trig.ambientText) {
+          const speaker = trig.ambientSpeaker ?? "Ila";
+          this.deps.ui.showAmbientCaption(speaker, trig.ambientText, 4.8);
+          this.deps.voice?.playLine({ id: trig.id, speaker, text: trig.ambientText });
+        }
       }
     }
     updateCollapsiblePlatforms(dt) {
@@ -3860,7 +5038,7 @@
         this.deps.audio.playSfx("jump", 0.14, 0.55);
       }
       const waterY = this.getWaterSurfaceAt(this.px);
-      const inWater = waterY !== null && this.py > waterY + 12;
+      const inWater = waterY !== null && (this.mode === "swim" ? this.py > waterY + 6 : this.py > waterY + 14);
       if (inWater && !this.wasInWater) {
         this.spawnSplash(this.px, waterY, 10);
         this.deps.audio.playSfx("splash", 0.1, 0.8);
@@ -3978,8 +5156,8 @@
         this.vx = import_phaser.default.Math.Linear(this.vx, targetVx, dt * 6);
         this.vy = import_phaser.default.Math.Linear(this.vy, targetVy, dt * 6);
         if (waterY !== null && input.moveY === 0) {
-          const surfaceFeetY = waterY + 14;
-          this.vy += (surfaceFeetY - this.py) * 3.8 * dt;
+          const surfaceFeetY = waterY + 16;
+          this.vy += (surfaceFeetY - this.py) * 3.2 * dt;
         }
         if (input.jumpJust && waterY !== null && this.py < waterY + 38) {
           this.vy = JUMP_VEL * 0.92;
@@ -4219,6 +5397,8 @@
         action = () => {
           this.ropeRepaired = true;
           if (this.phase === "morning") this.phase = "rope_repaired";
+          const devMorning = this.npcs.get("devaki_morning_meet");
+          if (devMorning) devMorning.sprite.setVisible(false);
           this.drawClimbables();
           this.deps.audio.playSfx("rope", 0.05, 0.95);
           this.deps.audio.playSfx("chime", 0, 0.5);
@@ -4256,7 +5436,7 @@
           this.deps.audio.playSfx("chime", 0, 0.7);
           this.startDialogue(
             [
-              { speaker: "Ila", text: "The bronze ecliptic rings have frozen solid... and look at the sky. It is barely midday, yet the stars are already fading out." },
+              voicedLine("vo_op_dial_stars"),
               { speaker: "Ila", text: "The reservoir water is surging upward through the stone wells! Something is wrong\u2014Devaki!" }
             ],
             () => this.triggerCatastrophe()
@@ -4266,13 +5446,17 @@
       if (!action && this.mode !== "boat") {
         for (const def of NPCS) {
           const runtime = this.npcs.get(def.id);
-          if (!runtime) continue;
+          if (!runtime || !runtime.sprite.visible) continue;
           if (import_phaser.default.Math.Distance.Between(this.px, this.py, runtime.x, runtime.y) < 48) {
             prompt = `[E] Speak to ${def.name}`;
             action = () => {
               const isDeluge = this.phase === "deluge" || this.phase === "escaping";
               const lines = isDeluge && def.dialogueDeluge ? def.dialogueDeluge : def.dialogueMorning;
               this.startDialogue(lines, () => {
+                if (def.id === "devaki_morning_meet") {
+                  const dm = this.npcs.get("devaki_morning_meet");
+                  if (dm) dm.sprite.setVisible(false);
+                }
                 if (def.id === "devaki" && !isDeluge) {
                   this.devakiSpokenMorning = true;
                   this.updateObjectiveText();
@@ -4467,6 +5651,12 @@
           this.fxGraphics.fillStyle(5424327, 0.9);
           this.fxGraphics.fillEllipse(f.x, f.y - hop, 7, 3);
         }
+        this.fxGraphics.fillStyle(792112, 0.9);
+        this.fxGraphics.fillRect(595, 284, 34, 4);
+        this.fxGraphics.fillStyle(16770728, 0.95);
+        this.fxGraphics.fillRect(602, 285, 2, 2);
+        this.fxGraphics.fillRect(614, 286, 2, 2);
+        this.fxGraphics.fillRect(622, 285, 1.5, 1.5);
       }
       if (this.mode === "swing") {
         const climb = CLIMBABLES.find((c) => c.id === this.activeClimbId);
@@ -4594,6 +5784,245 @@
 
   // src/scenes/RegionScene.ts
   var import_phaser2 = __toESM(require_phaser_global_shim());
+
+  // src/encounters.ts
+  function stepCreatureBehavior(c, ctx) {
+    const { dt, px, py } = ctx;
+    c.phase += dt * 2.5;
+    if (c.recoveryTimer > 0) c.recoveryTimer = Math.max(0, c.recoveryTimer - dt);
+    if (c.exposedTimer > 0) c.exposedTimer = Math.max(0, c.exposedTimer - dt);
+    if (c.retreatTimer > 0) c.retreatTimer = Math.max(0, c.retreatTimer - dt);
+    if (c.stunTimer > 0) {
+      c.stunTimer = Math.max(0, c.stunTimer - dt);
+      c.x = clampRange(c.x + c.vx * dt * 0.35, c.def.patrolMinX, c.def.patrolMaxX);
+      c.vx *= 0.88;
+      return { hitPlayer: false, hitDir: 1, redirectedByCurrent: false };
+    }
+    if (ctx.lanternFlaring && Math.hypot(px - c.x, py - 18 - c.y) <= ctx.flareRadius) {
+      if (c.def.kind === "reef_stalker") {
+        c.retreatTimer = 2.6;
+        c.vx = Math.sign(c.x - px || 1) * 105;
+      } else if (c.def.kind === "echo_eater" || c.def.kind === "drift_swarm") {
+        c.stunTimer = 1.6;
+        c.vx = Math.sign(c.x - px || 1) * 75;
+      }
+    }
+    if (c.def.kind === "wanderer") {
+      c.x += Math.sign(c.vx || 1) * 26 * dt;
+      if (c.x < c.def.patrolMinX) c.vx = 26;
+      if (c.x > c.def.patrolMaxX) c.vx = -26;
+      return { hitPlayer: false, hitDir: 1, redirectedByCurrent: false };
+    }
+    if (c.def.kind === "lantern_migration") {
+      c.x += Math.sign(c.vx || 1) * 22 * dt;
+      if (c.x < c.def.patrolMinX || c.x > c.def.patrolMaxX) c.vx = -c.vx;
+      return { hitPlayer: false, hitDir: 1, redirectedByCurrent: false };
+    }
+    if (c.def.kind === "drift_swarm") {
+      let pushed = false;
+      let curVx = 0;
+      for (const cur of ctx.currents) {
+        if (cur.states && !cur.states.includes(ctx.realityState)) continue;
+        if (c.x >= cur.x && c.x <= cur.x + cur.w) {
+          curVx += cur.vx * 0.9;
+          pushed = true;
+        }
+      }
+      const targetSpeed = pushed ? curVx : Math.sign(c.vx || 1) * 32;
+      c.vx = c.vx + (targetSpeed - c.vx) * Math.min(1, dt * 4);
+      c.x = clampRange(c.x + c.vx * dt, c.def.patrolMinX, c.def.patrolMaxX);
+      if (!pushed && (c.x <= c.def.patrolMinX + 2 || c.x >= c.def.patrolMaxX - 2)) {
+        c.vx = -c.vx;
+      }
+      return { hitPlayer: false, hitDir: 1, redirectedByCurrent: pushed };
+    }
+    if (c.def.kind === "reef_stalker") {
+      if (c.retreatTimer > 0) {
+        c.x = clampRange(c.x + c.vx * dt, c.def.patrolMinX, c.def.patrolMaxX);
+        return { hitPlayer: false, hitDir: 1, redirectedByCurrent: false };
+      }
+      const dist = Math.hypot(px - c.x, py - 18 - c.y);
+      const playerLoud = ctx.playerMode === "swim";
+      if (dist < (playerLoud ? 185 : 105)) {
+        c.vx = Math.sign(px - c.x || 1) * 72;
+        c.x = clampRange(c.x + c.vx * dt, c.def.patrolMinX, c.def.patrolMaxX);
+        c.y += Math.sign(py - 18 - c.y) * 44 * dt;
+      } else {
+        c.x += Math.sign(c.vx || 1) * 36 * dt;
+        if (c.x <= c.def.patrolMinX) c.vx = 36;
+        if (c.x >= c.def.patrolMaxX) c.vx = -36;
+      }
+      const touches2 = ctx.playerMode !== "boat" && Math.hypot(px - c.x, py - 18 - c.y) < 22;
+      return { hitPlayer: touches2, hitDir: Math.sign(px - c.x || 1), redirectedByCurrent: false };
+    }
+    if (c.def.kind === "echo_eater") {
+      if (ctx.realityState !== "A" && ctx.anchors.length > 0) {
+        let bestAnchor = ctx.anchors[0];
+        let bestDist = Infinity;
+        for (const a of ctx.anchors) {
+          const d = Math.abs(a.x - c.x);
+          if (d < bestDist) {
+            bestDist = d;
+            bestAnchor = a;
+          }
+        }
+        if (bestDist > 22 && bestDist < 420) {
+          c.vx = Math.sign(bestAnchor.x - c.x) * 62;
+          c.x = clampRange(c.x + c.vx * dt, c.def.patrolMinX, c.def.patrolMaxX);
+          c.y += Math.sign(bestAnchor.y - 34 - c.y) * 36 * dt;
+        }
+      } else if (Math.hypot(px - c.x, py - 18 - c.y) < 130) {
+        c.vx = Math.sign(px - c.x || 1) * 46;
+        c.x = clampRange(c.x + c.vx * dt, c.def.patrolMinX, c.def.patrolMaxX);
+        c.y += Math.sign(py - 18 - c.y) * 32 * dt;
+      } else {
+        c.x += Math.sign(c.vx || 1) * 30 * dt;
+        if (c.x <= c.def.patrolMinX) c.vx = 30;
+        if (c.x >= c.def.patrolMaxX) c.vx = -30;
+      }
+      const touches2 = ctx.playerMode !== "boat" && Math.hypot(px - c.x, py - 18 - c.y) < 22;
+      return { hitPlayer: touches2, hitDir: Math.sign(px - c.x || 1), redirectedByCurrent: false };
+    }
+    const distX = Math.abs(px - c.x);
+    const baseSpeed = c.def.isBoss ? 50 : 40;
+    if (c.recoveryTimer > 0) {
+      c.vx *= 0.86;
+      c.x = clampRange(c.x + c.vx * dt, c.def.patrolMinX, c.def.patrolMaxX);
+      return { hitPlayer: false, hitDir: Math.sign(px - c.x || 1), redirectedByCurrent: false };
+    }
+    if (c.telegraphTimer > 0) {
+      c.telegraphTimer -= dt;
+      if (c.telegraphTimer <= 0) {
+        c.vx = Math.sign(px - c.x || 1) * (baseSpeed * 2.35);
+        c.recoveryTimer = 0.85;
+        c.exposedTimer = 1.45;
+        c.attackTimer = 2.6 + ctx.telegraphBonusSeconds;
+      }
+    } else if (distX < 180 && Math.abs(py - c.y) < 62) {
+      c.attackTimer -= dt;
+      if (c.attackTimer <= 0) {
+        c.telegraphTimer = 0.58 + ctx.telegraphBonusSeconds;
+      } else {
+        c.vx = Math.sign(px - c.x || 1) * baseSpeed;
+        c.x = clampRange(c.x + c.vx * dt, c.def.patrolMinX, c.def.patrolMaxX);
+      }
+    } else {
+      c.x += Math.sign(c.vx || 1) * (baseSpeed * 0.65) * dt;
+      if (c.x <= c.def.patrolMinX) c.vx = baseSpeed;
+      if (c.x >= c.def.patrolMaxX) c.vx = -baseSpeed;
+    }
+    const hitDist = c.def.isBoss ? 32 : 24;
+    const touches = ctx.playerMode !== "boat" && Math.hypot(px - c.x, py - 18 - (c.y - 16)) < hitDist;
+    return { hitPlayer: touches, hitDir: Math.sign(px - c.x || 1), redirectedByCurrent: false };
+  }
+  function isAttackBlockedByArmor(c, attackDir, heavy, weaponDisrupts, realityState) {
+    if (weaponDisrupts) return false;
+    if (c.def.kind === "shell_sentinel") {
+      if (c.exposedTimer > 0 || c.stunTimer > 0 || heavy) return false;
+      const facing = c.vx >= 0 ? 1 : -1;
+      return attackDir !== facing;
+    }
+    if (c.def.id === "obs_boss_meridian" && realityState === "A" && !heavy) {
+      return true;
+    }
+    return false;
+  }
+  function clampRange(val, min, max) {
+    return val < min ? min : val > max ? max : val;
+  }
+
+  // src/cinematics.ts
+  var CinematicDirector = class {
+    constructor(hooks = {}) {
+      this.hooks = hooks;
+      __publicField(this, "activeSeq", null);
+      __publicField(this, "beatIndex", 0);
+      __publicField(this, "beatTimer", 0);
+      __publicField(this, "waitingForDialogue", false);
+      __publicField(this, "onComplete", null);
+    }
+    isRunning() {
+      return this.activeSeq !== null;
+    }
+    locksInput() {
+      return Boolean(this.activeSeq && this.activeSeq.lockPlayerInput);
+    }
+    start(seq, onComplete) {
+      this.stop(false);
+      if (seq.beats.length === 0) {
+        onComplete?.();
+        return;
+      }
+      this.activeSeq = seq;
+      this.beatIndex = 0;
+      this.beatTimer = 0;
+      this.waitingForDialogue = false;
+      this.onComplete = onComplete ?? null;
+      this.enterCurrentBeat();
+    }
+    skip() {
+      if (!this.activeSeq || !this.activeSeq.skippable) return false;
+      this.stop(true);
+      return true;
+    }
+    stop(invokeComplete = false) {
+      const cb = this.onComplete;
+      this.activeSeq = null;
+      this.beatIndex = 0;
+      this.beatTimer = 0;
+      this.waitingForDialogue = false;
+      this.onComplete = null;
+      this.hooks.onShowLetterbox?.(false);
+      this.hooks.onCameraTarget?.(void 0, void 0, void 0);
+      if (invokeComplete) cb?.();
+    }
+    update(dt) {
+      if (!this.activeSeq || this.waitingForDialogue) return;
+      const beat = this.activeSeq.beats[this.beatIndex];
+      if (!beat) {
+        this.stop(true);
+        return;
+      }
+      this.beatTimer += dt;
+      if (this.beatTimer >= beat.durationSec) {
+        this.advanceBeat();
+      }
+    }
+    enterCurrentBeat() {
+      if (!this.activeSeq) return;
+      const beat = this.activeSeq.beats[this.beatIndex];
+      if (!beat) {
+        this.stop(true);
+        return;
+      }
+      this.beatTimer = 0;
+      this.hooks.onShowLetterbox?.(Boolean(beat.letterbox));
+      this.hooks.onCameraTarget?.(beat.cameraFocusX, beat.cameraFocusY, beat.cameraZoom);
+      if (beat.sfx) this.hooks.onPlaySfx?.(beat.sfx);
+      if (beat.fadeMusic) this.hooks.onFadeMusic?.();
+      if (beat.ambientBanner) {
+        this.hooks.onShowAmbientCaption?.("Observation", beat.ambientBanner, Math.max(2.5, beat.durationSec));
+      }
+      if (beat.dialogue && beat.dialogue.length > 0 && this.hooks.onPlayDialogue) {
+        this.waitingForDialogue = true;
+        this.hooks.onPlayDialogue(beat.dialogue, () => {
+          this.waitingForDialogue = false;
+          this.advanceBeat();
+        });
+      }
+    }
+    advanceBeat() {
+      if (!this.activeSeq) return;
+      this.beatIndex += 1;
+      if (this.beatIndex >= this.activeSeq.beats.length) {
+        this.stop(true);
+      } else {
+        this.enterCurrentBeat();
+      }
+    }
+  };
+
+  // src/scenes/RegionScene.ts
   var ILA_SCALE2 = 0.155;
   var NPC_SCALE2 = 0.16;
   var GRAVITY2 = 720;
@@ -4627,7 +6056,13 @@
       __publicField(this, "leafSprite", null);
       __publicField(this, "leafRadianceSprite", null);
       __publicField(this, "boatSprite");
-      __publicField(this, "spearSprite");
+      __publicField(this, "weaponGraphics");
+      __publicField(this, "combat", createCombatMotionState());
+      __publicField(this, "director");
+      __publicField(this, "camFocusX");
+      __publicField(this, "tetherFxTimer", 0);
+      __publicField(this, "tetherTargetX", 0);
+      __publicField(this, "tetherTargetY", 0);
       __publicField(this, "squashX", 1);
       __publicField(this, "squashY", 1);
       __publicField(this, "hitStopTimer", 0);
@@ -4722,6 +6157,9 @@
       this.sealsReleased = 0;
       this.regionCompleted = this.deps?.getSave().completedRegions.includes(this.regionId) ?? false;
       this.pendingNextHorizon = false;
+      this.combat = createCombatMotionState();
+      this.camFocusX = void 0;
+      this.tetherFxTimer = 0;
       this.facing = 1;
       this.mode = "ground";
       this.quietFinaleActive = false;
@@ -4809,11 +6247,25 @@
         save.sideQuests.potter_instrument = "completed";
         save.materials.timber += 2;
         save.materials.resin += 2;
-        this.deps.ui.showToast("Returned Kashi\u2019s Family Tanpura! (+2 Timber, +2 Resin)", 3.8);
+        if (!save.equipment.includes("tethered_spear")) {
+          save.equipment.push("tethered_spear");
+          save.activeWeapon = getBestWeaponTier(save.equipment);
+        }
+        this.deps.ui.showToast("Returned Kashi\u2019s Tanpura & forged Tethered Spear! (+2 Timber, +2 Resin)", 4);
       }
       this.squashX = 1;
       this.squashY = 1;
       this.hitStopTimer = 0;
+      this.director = new CinematicDirector({
+        onShowLetterbox: (active) => this.deps.ui.setLetterbox(active),
+        onCameraTarget: (x) => {
+          this.camFocusX = x;
+        },
+        onPlayDialogue: (lines, done) => this.startDialogue(lines, done),
+        onShowAmbientCaption: (sp, txt, dur) => this.deps.ui.showAmbientCaption(sp, txt, dur),
+        onPlaySfx: (k) => this.deps.audio.playSfx(k, 0.05, 0.8),
+        onFadeMusic: () => this.deps.audio.fadeMusicOut(2e3)
+      });
       ensurePixelArtTextures(this);
       this.ensureAnimations();
       this.buildVisualWorld(save);
@@ -4823,6 +6275,7 @@
       this.cameras.main.roundPixels = true;
       this.cameras.main.centerOn(this.px + 60, this.py - 30);
       this.deps.audio.unlock();
+      this.deps.audio.setStormIntensity(0);
       this.deps.audio.playMusic(this.region.music);
       this.deps.ui.showTitleScreen(false);
       this.deps.ui.showInteractPrompt(null);
@@ -4835,6 +6288,16 @@
       setTouchGamepadMode("play");
       if (this.regionCompleted && this.region.unlocksRegion && this.region.unlocksRegion !== "vetravati_opening" && this.regionId !== "last_shore") {
         this.revealNextHorizon();
+      }
+      if (this.regionId === "refuge") {
+        for (const m of REFUGE_MILESTONE_CONVERSATIONS) {
+          if (save.rescuedSurvivors.length >= m.requiresSurvivorCount && !save.seenNarrativeEvents.includes(m.id)) {
+            save.seenNarrativeEvents.push(m.id);
+            this.deps.onSaveProgress(save);
+            this.startDialogue(m.lines);
+            break;
+          }
+        }
       }
       save.currentRegion = this.regionId;
       this.deps.onSaveProgress(save);
@@ -5001,6 +6464,9 @@
           stunTimer: 0,
           attackTimer: 1.8,
           telegraphTimer: 0,
+          recoveryTimer: 0,
+          exposedTimer: 0,
+          retreatTimer: 0,
           phase: Math.random() * Math.PI * 2
         });
       }
@@ -5008,7 +6474,7 @@
       if (save.boatLevel > 1) {
         this.boatSprite.setTint(16772562);
       }
-      this.spearSprite = this.add.sprite(this.px, this.py - 18, "px_spear").setOrigin(0.1, 0.5).setVisible(false).setDepth(10.5);
+      this.weaponGraphics = this.add.graphics().setDepth(10.6);
       this.player = this.add.sprite(this.px, this.py, "ila_idle").setOrigin(0.5, 1).setScale(ILA_SCALE2).setDepth(10);
       this.waterGraphics = this.add.graphics().setDepth(14);
       this.fxGraphics = this.add.graphics().setDepth(15);
@@ -5069,9 +6535,17 @@
         g.fillStyle(16768648, 1);
         g.fillCircle(546, 269, 3);
       }
+      if (save.rescuedSurvivors.includes("Canal Stragglers")) {
+        g.fillStyle(6241318, 1);
+        g.fillRect(142, 272, 34, 16);
+        g.fillStyle(8959160, 0.85);
+        g.fillRect(146, 262, 26, 8);
+        this.add.sprite(84, this.region.waterY + 2, "ferry_boat").setOrigin(0.5, 0.8).setScale(0.18).setTint(14206120).setDepth(7);
+      }
     }
     setPaused(paused) {
       this.isPaused = paused;
+      this.deps.voice?.setPaused(paused);
       this.deps.ui.showPauseModal(paused, "Paused");
       this.deps.onScreenChange(paused ? "paused" : "playing");
       setTouchGamepadMode(paused ? "menu" : this.mode === "boat" ? "boat" : "play");
@@ -5085,10 +6559,13 @@
       if (!this.dialogueActive) return;
       this.deps.audio.playSfx("chime", 0.05, 0.35);
       if (this.dialogueQueue.length > 0) {
-        this.deps.ui.showDialogue(this.dialogueQueue.shift());
+        const next = this.dialogueQueue.shift();
+        this.deps.ui.showDialogue(next);
+        this.deps.voice?.playLine(next);
       } else {
         this.dialogueActive = false;
         this.deps.ui.hideDialogue();
+        this.deps.voice?.stop();
         const cb = this.onDialogueDone;
         this.onDialogueDone = null;
         if (cb) cb();
@@ -5103,7 +6580,9 @@
       this.dialogueActive = true;
       this.onDialogueDone = onDone ?? null;
       this.vx = 0;
-      this.deps.ui.showDialogue(this.dialogueQueue.shift());
+      const first = this.dialogueQueue.shift();
+      this.deps.ui.showDialogue(first);
+      this.deps.voice?.playLine(first);
       this.deps.audio.playSfx("chime", 0.04, 0.4);
     }
     simStep(dt) {
@@ -5129,6 +6608,7 @@
       const input = this.inputTracker.poll(save.settings);
       this.previewActive = input.previewHeld;
       if (input.pauseJust && !this.quietFinaleActive) {
+        if (this.director.isRunning() && this.director.skip()) return;
         if (this.deps.ui.isSubModalOpen()) {
           this.deps.ui.closeAllSubModals();
           return;
@@ -5142,6 +6622,7 @@
         this.updateWindowHandle();
         return;
       }
+      this.director.update(dt);
       if (!this.quietFinaleActive) {
         if (input.chartJust) {
           this.deps.onOpenChart();
@@ -5177,26 +6658,38 @@
       if (this.attackTimer > 0) this.attackTimer -= dt;
       if (this.dodgeTimer > 0) this.dodgeTimer -= dt;
       if (this.flareTimer > 0) this.flareTimer -= dt;
+      if (this.tetherFxTimer > 0) this.tetherFxTimer = Math.max(0, this.tetherFxTimer - dt);
+      if (this.combat.parryFlashTimer > 0) this.combat.parryFlashTimer = Math.max(0, this.combat.parryFlashTimer - dt);
       if (!this.quietFinaleActive && this.mode !== "boat") {
         if ((input.lightJust || input.heavyJust) && input.clickAimX !== null) {
           const worldAimX = this.cameras.main.scrollX + input.clickAimX;
           this.facing = worldAimX >= this.px ? 1 : -1;
         }
-        if (input.lightJust && this.attackTimer <= 0) {
-          this.performSpearAttack(false);
-        } else if (input.heavyJust && this.attackTimer <= 0 && this.stamina >= 0.25) {
-          this.stamina -= 0.25;
-          this.performSpearAttack(true);
-        } else if (input.dodgeJust && this.dodgeTimer <= 0 && this.stamina >= 0.2) {
-          this.stamina -= 0.2;
-          this.dodgeTimer = 0.4;
-          this.invulnTimer = Math.max(this.invulnTimer, save.settings.simplifiedTiming ? 0.35 : 0.22);
-          this.vx = this.facing * 195;
+        if (input.lightJust && this.combat.phase === "idle") {
+          this.startSpearAttack(false);
+        } else if (input.heavyJust && this.combat.phase === "idle" && this.stamina >= 0.22) {
+          this.stamina -= 0.22;
+          this.startSpearAttack(true);
+        } else if (input.dodgeJust && this.dodgeTimer <= 0 && this.stamina >= 0.16) {
+          this.stamina -= 0.16;
+          this.dodgeTimer = 0.38;
+          this.combat.guarding = true;
+          this.combat.guardHeldSec = 0;
+          this.invulnTimer = Math.max(this.invulnTimer, save.settings.simplifiedTiming ? 0.34 : 0.22);
+          this.vx = this.facing * 185;
           this.deps.audio.playSfx("jump", 0.12, 0.6);
         } else if (input.flareJust && this.flareTimer <= 0) {
           this.triggerLanternFlare();
         }
       }
+      if (this.combat.guarding) {
+        this.combat.guardHeldSec += dt;
+        if (this.dodgeTimer <= 0 && !input.crouchHeld) {
+          this.combat.guarding = false;
+        }
+      }
+      this.stepCombatPhases(dt);
+      this.checkLocationNarratives();
       this.updatePlayer(dt, input);
       this.updateBoat(dt, input.moveX, input.anchorJust);
       if (this.borderSailLock || !this.scene.isActive()) return;
@@ -5350,36 +6843,130 @@
         }
       }
     }
-    performSpearAttack(heavy) {
-      this.attackTimer = heavy ? 0.38 : 0.24;
+    startSpearAttack(heavy) {
+      const save = this.deps.getSave();
+      const spec = WEAPON_SPECS[save.activeWeapon || getBestWeaponTier(save.equipment)];
       this.attackHeavy = heavy;
-      this.deps.audio.playSfx("spear", heavy ? 0.05 : 0.14, heavy ? 0.95 : 0.75);
-      const reach = heavy ? 56 : 40;
-      const dmg = heavy ? 3 : 1;
-      const hitX = this.px + this.facing * (reach * 0.65);
-      const hitY = this.py - 18;
+      this.combat.hitCreatureIdsThisSwing.clear();
+      if (heavy) {
+        this.combat.attackKind = this.mode === "swim" ? "underwater_jab" : "heavy";
+        this.combat.phase = "anticipation";
+        this.combat.phaseTimer = 0.11;
+        this.attackTimer = spec.heavyDuration;
+        this.deps.audio.playWeaponSfx(spec.canTether ? "tether" : "heavy");
+        if (spec.canTether) {
+          this.tryTetherCast(save);
+        }
+      } else {
+        const nextStep = this.combat.comboStep === 0 ? 1 : 0;
+        this.combat.comboStep = nextStep;
+        this.combat.attackKind = this.mode === "swim" ? "underwater_jab" : nextStep === 1 ? "sweep" : "thrust";
+        this.combat.phase = "anticipation";
+        this.combat.phaseTimer = 0.055;
+        this.attackTimer = spec.thrustDuration;
+        this.deps.audio.playWeaponSfx(this.combat.attackKind === "sweep" ? "sweep" : "thrust");
+      }
+    }
+    tryTetherCast(save) {
+      const range = 96;
+      const tx = this.px + this.facing * range;
+      const ty = this.py - 18;
       for (const c of this.creatures) {
-        if (!c.alive || !c.sprite) continue;
+        if (!c.alive || c.def.states && !c.def.states.includes(this.realityState)) continue;
+        if (Math.sign(c.x - this.px || this.facing) === this.facing && import_phaser2.default.Math.Distance.Between(this.px, ty, c.x, c.y - 16) <= range) {
+          this.tetherFxTimer = 0.24;
+          this.tetherTargetX = c.x;
+          this.tetherTargetY = c.y - 16;
+          c.stunTimer = Math.max(c.stunTimer, 1.3);
+          c.exposedTimer = 1.6;
+          c.vx = -this.facing * 65;
+          this.spawnSpark(c.x, c.y - 16, 16769692, 8);
+          return;
+        }
+      }
+      this.tetherFxTimer = 0.16;
+      this.tetherTargetX = tx;
+      this.tetherTargetY = ty;
+      void save;
+    }
+    stepCombatPhases(dt) {
+      if (this.combat.phase === "idle") return;
+      this.combat.phaseTimer -= dt;
+      if (this.combat.phase === "anticipation" && this.combat.phaseTimer <= 0) {
+        this.combat.phase = "active";
+        this.combat.phaseTimer = this.attackHeavy ? 0.16 : 0.11;
+      } else if (this.combat.phase === "active") {
+        this.evaluateWeaponSegmentHits();
+        if (this.combat.phaseTimer <= 0) {
+          this.combat.phase = "recovery";
+          this.combat.phaseTimer = this.attackHeavy ? 0.15 : 0.1;
+        }
+      } else if (this.combat.phase === "recovery" && this.combat.phaseTimer <= 0) {
+        this.combat.phase = "idle";
+        this.combat.phaseTimer = 0;
+      }
+    }
+    evaluateWeaponSegmentHits() {
+      const save = this.deps.getSave();
+      const spec = WEAPON_SPECS[save.activeWeapon || getBestWeaponTier(save.equipment)];
+      const pose = computeAttachedWeaponPose(this.px, this.py, this.facing, this.mode, this.vx, this.timeAcc, this.combat);
+      const seg = getActiveWeaponSegment(pose, spec);
+      const dmg = this.attackHeavy ? spec.heavyDamage : spec.lightDamage;
+      for (const c of this.creatures) {
+        if (!c.alive || !c.sprite || this.combat.hitCreatureIdsThisSwing.has(c.def.id)) continue;
         if (c.def.states && !c.def.states.includes(this.realityState)) continue;
-        if (import_phaser2.default.Math.Distance.Between(hitX, hitY, c.x, c.y - 16) < reach) {
-          if (c.def.id === "obs_boss_meridian" && this.realityState === "A" && !heavy) {
-            this.deps.audio.playSfx("gate", 0.2, 0.4);
-            this.spawnSpark(c.x, c.y - 18, 10269896, 5);
-            this.deps.ui.showToast("Meridian Sentinel is armoured in State A! Shift to State B or release Seals.", 2);
+        const hurtRadius = c.def.isBoss ? 24 : 18;
+        const dist = pointToSegmentDistance(c.x, c.y - 16, seg.ax, seg.ay, seg.bx, seg.by);
+        if (dist <= hurtRadius) {
+          this.combat.hitCreatureIdsThisSwing.add(c.def.id);
+          if (isAttackBlockedByArmor(c, this.facing, this.attackHeavy, spec.canDisruptResonant, this.realityState)) {
+            this.deps.audio.playWeaponSfx("clash");
+            this.spawnSpark((c.x + this.px) * 0.5, c.y - 18, 10269896, 6);
+            const msg = c.def.kind === "shell_sentinel" ? "Front carapace armored! Dodge past and strike its back after a lunge, or use Heavy [Shift+Click / K]." : "Meridian Sentinel is armored in Present Tide! Shift to Remembered Era [Q], release Seals, or strike Heavy.";
+            this.deps.ui.showToast(msg, 2.3);
             continue;
           }
           c.hp -= dmg;
-          c.stunTimer = heavy ? 1 : 0.45;
-          c.vx = this.facing * 90;
-          if (heavy) this.hitStopTimer = 0.045;
-          this.deps.audio.playSfx("hurt", 0.08, 0.7);
-          this.spawnSpark(c.x, c.y - 18, 16765832, 8);
+          c.stunTimer = this.attackHeavy ? 1.05 : 0.5;
+          c.vx = this.facing * (this.attackHeavy ? 105 : 68);
+          if (this.attackHeavy || spec.canDisruptResonant) this.hitStopTimer = 0.045;
+          this.deps.audio.playSfx("hurt", 0.08, 0.72);
+          this.spawnSpark(c.x, c.y - 18, 16765832, 9);
           if (c.hp <= 0) {
             c.alive = false;
             c.sprite.setVisible(false);
             this.deps.ui.showToast(c.def.isBoss ? `${c.def.bossName} deactivated!` : "Creature dispersed.", 2.6);
             if (c.def.isBoss) this.checkRegionCompletion();
           }
+        }
+      }
+    }
+    checkLocationNarratives() {
+      const save = this.deps.getSave();
+      for (const trig of REGION_NARRATIVE_TRIGGERS) {
+        if (trig.regionId !== this.regionId) continue;
+        if (this.px < trig.minX || this.px > trig.maxX) continue;
+        if (save.seenNarrativeEvents.includes(trig.id)) continue;
+        save.seenNarrativeEvents.push(trig.id);
+        this.deps.onSaveProgress(save);
+        if (trig.mode === "cinematic_beat") {
+          this.director.start({
+            id: trig.id,
+            skippable: true,
+            lockPlayerInput: false,
+            beats: [
+              {
+                durationSec: 3.5,
+                cameraFocusX: trig.focusX,
+                letterbox: true,
+                dialogue: trig.lines
+              }
+            ]
+          });
+        } else if (trig.ambientText) {
+          const speaker = trig.ambientSpeaker ?? "Ila";
+          this.deps.ui.showAmbientCaption(speaker, trig.ambientText, 4.8);
+          this.deps.voice?.playLine({ id: trig.id, speaker, text: trig.ambientText });
         }
       }
     }
@@ -5425,7 +7012,7 @@
       const mods = getDifficultyModifiers(save.settings.difficulty, save.settings.simplifiedTiming);
       const isSprinting = !this.quietFinaleActive && input.sprint && moveAbs(input.moveX) > 0 && (this.mode === "ground" || this.mode === "swim") && this.stamina > 0.05;
       this.stamina = isSprinting ? Math.max(0, this.stamina - dt * 0.24) : Math.min(1, this.stamina + dt * 0.45);
-      const inWater = this.py > this.currentWaterY + 12;
+      const inWater = this.mode === "swim" ? this.py > this.currentWaterY + 6 : this.py > this.currentWaterY + 14;
       if (inWater && !this.wasInWater) {
         this.deps.audio.playSfx("splash", 0.1, 0.75);
         if (this.mode !== "climb" && this.mode !== "swing") {
@@ -5555,15 +7142,17 @@
         for (const cur of this.region.currents) {
           if (cur.states && !cur.states.includes(this.realityState)) continue;
           if (this.px >= cur.x && this.px <= cur.x + cur.w && this.py >= cur.y && this.py <= cur.y + cur.h) {
-            const vaneMitigation = save.equipment.includes("current_vane") ? 0.55 : 1;
+            const hasHarpoon = save.equipment.includes("reinforced_harpoon") || save.activeWeapon === "harpoon" || save.activeWeapon === "resonant";
+            const harpoonBrace = hasHarpoon && (input.crouchHeld || this.combat.guarding) ? 0.15 : 1;
+            const vaneMitigation = (save.equipment.includes("current_vane") ? 0.55 : 1) * harpoonBrace;
             curVx += cur.vx * vaneMitigation;
             curVy += cur.vy * vaneMitigation;
           }
         }
         this.vx = import_phaser2.default.Math.Linear(this.vx, input.moveX * swimSpd + curVx, dt * 6);
         this.vy = import_phaser2.default.Math.Linear(this.vy, input.moveY * swimSpd + curVy, dt * 6);
-        if (input.moveY === 0 && this.py < this.currentWaterY + 24) {
-          this.vy += (this.currentWaterY + 14 - this.py) * 3.8 * dt;
+        if (input.moveY === 0 && this.py < this.currentWaterY + 26) {
+          this.vy += (this.currentWaterY + 16 - this.py) * 3.2 * dt;
         }
         if (input.jumpJust && this.py < this.currentWaterY + 38) {
           this.vy = JUMP_VEL2 * 0.92;
@@ -5693,13 +7282,10 @@
       this.player.setAngle(this.mode === "swing" ? -this.swingAngle * 28 : 0);
       if (this.invulnTimer > 0 && Math.floor(this.invulnTimer * 14) % 2 === 0) {
         this.player.setTint(16750984);
+      } else if (this.combat.parryFlashTimer > 0) {
+        this.player.setTint(16771228);
       } else {
         this.player.clearTint();
-      }
-      if (this.attackTimer > 0) {
-        this.spearSprite.setVisible(true).setPosition(Math.round(this.px + this.facing * 4), Math.round(this.py - 18)).setFlipX(this.facing < 0).setScale(this.attackHeavy ? 1.28 : 1);
-      } else {
-        this.spearSprite.setVisible(false);
       }
       if (this.mode === "swim") {
         this.player.setOrigin(0.5, 0.65);
@@ -5790,69 +7376,32 @@
     updateCreatures(dt) {
       const save = this.deps.getSave();
       const mods = getDifficultyModifiers(save.settings.difficulty, save.settings.simplifiedTiming);
+      const flareRadius = 120 + (save.lanternLevel - 1) * 45;
+      const flaring = this.flareTimer > 1.35;
       for (const c of this.creatures) {
         if (!c.alive) continue;
-        c.phase += dt * 2.5;
         const activeInState = !c.def.states || c.def.states.includes(this.realityState);
         if (c.sprite) c.sprite.setVisible(activeInState);
         if (!activeInState) continue;
-        if (c.stunTimer > 0) {
-          c.stunTimer -= dt;
-          c.x = import_phaser2.default.Math.Clamp(c.x + c.vx * dt * 0.4, c.def.patrolMinX, c.def.patrolMaxX);
-          c.vx *= 0.9;
-          if (c.sprite) c.sprite.setPosition(Math.round(c.x), Math.round(c.y)).setTint(10284799);
-          continue;
-        } else if (c.sprite && c.def.kind !== "shell_sentinel" && c.def.kind !== "echo_eater") {
-          c.sprite.clearTint();
-        }
-        if (c.def.kind === "wanderer" || c.def.kind === "lantern_migration" || c.def.kind === "drift_swarm") {
-          const spd = c.def.kind === "wanderer" ? 16 : 36;
-          c.x += Math.sign(c.vx || 1) * spd * dt;
-          if (c.x < c.def.patrolMinX) c.vx = Math.abs(c.vx || 1);
-          if (c.x > c.def.patrolMaxX) c.vx = -Math.abs(c.vx || 1);
-        } else if (c.def.kind === "echo_eater") {
-          const attracted = this.realityState !== "A" && import_phaser2.default.Math.Distance.Between(this.px, this.py, c.x, c.y) < 260;
-          if (attracted) {
-            c.x += Math.sign(this.px - c.x) * 62 * dt;
-            c.y += Math.sign(this.py - 20 - c.y) * 42 * dt;
-          } else {
-            c.x += Math.sign(c.vx || 1) * 34 * dt;
-            if (c.x < c.def.patrolMinX || c.x > c.def.patrolMaxX) c.vx = -c.vx;
-          }
-        } else if (c.def.kind === "reef_stalker") {
-          const dist = import_phaser2.default.Math.Distance.Between(this.px, this.py - 18, c.x, c.y);
-          if (dist < 170 && this.mode === "swim") {
-            c.x += Math.sign(this.px - c.x) * 68 * dt;
-            c.y += Math.sign(this.py - 18 - c.y) * 48 * dt;
-          } else {
-            c.x += Math.sign(c.vx || 1) * 40 * dt;
-            if (c.x < c.def.patrolMinX || c.x > c.def.patrolMaxX) c.vx = -c.vx;
-          }
-        } else {
-          const dist = Math.abs(this.px - c.x);
-          const speed = c.def.isBoss ? 52 : 42;
-          if (c.telegraphTimer > 0) {
-            c.telegraphTimer -= dt;
-            if (c.sprite) c.sprite.setTint(16755302);
-            if (c.telegraphTimer <= 0) {
-              c.vx = Math.sign(this.px - c.x || 1) * (speed * 2.1);
-              c.attackTimer = 2.6 + mods.telegraphBonusSeconds;
-            }
-          } else if (dist < 185 && Math.abs(this.py - c.y) < 60) {
-            c.attackTimer -= dt;
-            if (c.attackTimer <= 0) {
-              c.telegraphTimer = 0.55 + mods.telegraphBonusSeconds;
-            } else {
-              c.x = import_phaser2.default.Math.Clamp(c.x + Math.sign(this.px - c.x) * speed * dt, c.def.patrolMinX, c.def.patrolMaxX);
-              c.vx = Math.sign(this.px - c.x) * speed;
-            }
-          } else {
-            c.x += Math.sign(c.vx || 1) * (speed * 0.7) * dt;
-            if (c.x < c.def.patrolMinX) c.vx = Math.abs(speed);
-            if (c.x > c.def.patrolMaxX) c.vx = -Math.abs(speed);
-          }
-        }
+        const outcome = stepCreatureBehavior(c, {
+          dt,
+          px: this.px,
+          py: this.py,
+          playerMode: this.mode,
+          lanternFlaring: flaring,
+          flareRadius,
+          realityState: this.realityState,
+          anchors: this.region.anchors,
+          currents: this.region.currents,
+          telegraphBonusSeconds: mods.telegraphBonusSeconds
+        });
         if (c.sprite) {
+          if (c.stunTimer > 0) c.sprite.setTint(10284799);
+          else if (c.telegraphTimer > 0) c.sprite.setTint(16755302);
+          else if (c.exposedTimer > 0) c.sprite.setTint(16769688);
+          else if (c.def.kind === "shell_sentinel") c.sprite.setTint(8964250);
+          else if (c.def.kind === "echo_eater") c.sprite.setTint(13146367);
+          else c.sprite.clearTint();
           if (c.def.kind === "wanderer") {
             c.sprite.setPosition(Math.round(c.x), Math.round(c.y + Math.sin(c.phase) * 5)).setFlipX(c.vx < 0);
           } else if (c.def.kind === "lantern_migration" || c.def.kind === "drift_swarm") {
@@ -5861,11 +7410,25 @@
             c.sprite.setPosition(Math.round(c.x), Math.round(c.y)).setFlipX(c.vx > 0);
           }
         }
-        const isHostile = c.def.kind === "reef_stalker" || c.def.kind === "echo_eater" || c.def.kind === "shell_sentinel" || c.def.kind === "forgotten_guardian";
-        if (isHostile && this.mode !== "boat" && this.invulnTimer <= 0 && this.dodgeTimer <= 0) {
-          const hitDist = c.def.isBoss ? 32 : 24;
-          if (import_phaser2.default.Math.Distance.Between(this.px, this.py - 18, c.x, c.y - 16) < hitDist) {
-            this.applyPlayerDamage(Math.round(16 * mods.damageMultiplier), Math.sign(this.px - c.x || 1));
+        if (outcome.hitPlayer && this.invulnTimer <= 0) {
+          if (this.combat.guarding) {
+            const parry = evaluateParryWindow(this.combat.guardHeldSec, save.settings.simplifiedTiming);
+            if (parry === "parry") {
+              c.stunTimer = 1.65;
+              c.exposedTimer = 2.1;
+              c.vx = -outcome.hitDir * 110;
+              this.combat.parryFlashTimer = 0.25;
+              this.hitStopTimer = 0.055;
+              this.invulnTimer = 0.45;
+              this.deps.audio.playWeaponSfx("parry");
+              this.spawnSpark((this.px + c.x) * 0.5, this.py - 18, 16770184, 12);
+              this.deps.ui.showToast("Parried! Enemy staggered & exposed!", 1.5);
+            } else {
+              this.invulnTimer = 0.4;
+              this.deps.audio.playWeaponSfx("clash");
+            }
+          } else if (this.dodgeTimer <= 0) {
+            this.applyPlayerDamage(Math.round(16 * mods.damageMultiplier), outcome.hitDir);
           }
         }
       }
@@ -6171,9 +7734,15 @@
       if (this.region.unlocksRegion && !save.unlockedRegions.includes(this.region.unlocksRegion)) {
         save.unlockedRegions.push(this.region.unlocksRegion);
       }
+      const spec = WEAPON_SPECS[save.activeWeapon || getBestWeaponTier(save.equipment)];
       if (this.region.unlocksEquipment && !save.equipment.includes(this.region.unlocksEquipment)) {
         save.equipment.push(this.region.unlocksEquipment);
       }
+      if (this.regionId === "salt_kingdom" && !save.equipment.includes("resonant_spearhead")) {
+        save.equipment.push("resonant_spearhead");
+        save.activeWeapon = getBestWeaponTier(save.equipment);
+      }
+      void spec;
       if (this.region.rescuesSurvivor && !save.rescuedSurvivors.includes(this.region.rescuesSurvivor)) {
         save.rescuedSurvivors.push(this.region.rescuesSurvivor);
       }
@@ -6213,7 +7782,8 @@
     }
     updateCamera(dt) {
       const cam = this.cameras.main;
-      const targetX = (this.mode === "boat" ? this.boatX : this.px) + this.facing * 44 - 320;
+      const focusX = this.camFocusX ?? (this.mode === "boat" ? this.boatX : this.px) + this.facing * 44;
+      const targetX = focusX - 320;
       const targetY = this.mode === "boat" ? this.boatY - 190 : this.py - 200;
       cam.scrollX = import_phaser2.default.Math.Clamp(import_phaser2.default.Math.Linear(cam.scrollX, targetX, dt * 4.8), 0, Math.max(0, this.region.worldWidth - 640));
       cam.scrollY = import_phaser2.default.Math.Clamp(import_phaser2.default.Math.Linear(cam.scrollY, targetY, dt * 4.8), 0, Math.max(0, this.region.worldHeight - 360));
@@ -6402,6 +7972,47 @@
         this.fxGraphics.fillStyle(p.color, Math.max(0, p.life));
         this.fxGraphics.fillRect(p.x, p.y, p.size, p.size);
       }
+      this.weaponGraphics.clear();
+      if (this.mode !== "boat") {
+        const spec = WEAPON_SPECS[save.activeWeapon || getBestWeaponTier(save.equipment)];
+        const pose = computeAttachedWeaponPose(this.px, this.py, this.facing, this.mode, this.vx, this.timeAcc, this.combat);
+        const backLen = 9;
+        const reach = spec.lengthPx + pose.extendPx;
+        const sx = pose.gripX - Math.cos(pose.angleRad) * backLen;
+        const sy = pose.gripY - Math.sin(pose.angleRad) * backLen;
+        const tx = pose.gripX + Math.cos(pose.angleRad) * reach;
+        const ty = pose.gripY + Math.sin(pose.angleRad) * reach;
+        this.weaponGraphics.lineStyle(2.5, spec.shaftColor, 1);
+        this.weaponGraphics.beginPath();
+        this.weaponGraphics.moveTo(sx, sy);
+        this.weaponGraphics.lineTo(tx, ty);
+        this.weaponGraphics.strokePath();
+        const tipBaseX = pose.gripX + Math.cos(pose.angleRad) * (reach - 6);
+        const tipBaseY = pose.gripY + Math.sin(pose.angleRad) * (reach - 6);
+        this.weaponGraphics.lineStyle(3, spec.headColor, 1);
+        this.weaponGraphics.beginPath();
+        this.weaponGraphics.moveTo(tipBaseX, tipBaseY);
+        this.weaponGraphics.lineTo(tx + Math.cos(pose.angleRad) * 4, ty + Math.sin(pose.angleRad) * 4);
+        this.weaponGraphics.strokePath();
+        if (spec.id === "resonant") {
+          this.weaponGraphics.lineStyle(1.5, spec.trimColor, 0.9);
+          this.weaponGraphics.strokeCircle(tx, ty, 3);
+        } else if (spec.id === "tethered") {
+          this.weaponGraphics.fillStyle(spec.trimColor, 1);
+          this.weaponGraphics.fillCircle(tipBaseX, tipBaseY, 2);
+        }
+        if (this.tetherFxTimer > 0) {
+          this.weaponGraphics.lineStyle(1.5, 16042100, Math.min(1, this.tetherFxTimer * 5));
+          this.weaponGraphics.beginPath();
+          this.weaponGraphics.moveTo(tx, ty);
+          this.weaponGraphics.lineTo(this.tetherTargetX, this.tetherTargetY);
+          this.weaponGraphics.strokePath();
+        }
+        if (this.combat.guarding) {
+          this.weaponGraphics.lineStyle(2, 16769692, 0.78);
+          this.weaponGraphics.strokeCircle(this.px + this.facing * 8, this.py - 18, 13);
+        }
+      }
       this.lightGraphics.clear();
       if (this.realityState === "B") {
         this.lightGraphics.fillStyle(14261060, 0.08);
@@ -6463,12 +8074,415 @@
 
   // src/scenes/OceanVoyageScene.ts
   var import_phaser3 = __toESM(require_phaser_global_shim());
+
+  // src/voyageData.ts
+  var VOYAGES = {
+    refuge: {
+      id: "refuge",
+      title: "Homeward Tide \u2014 Toward The Floating Refuge",
+      subtitle: "Calm lanterns gather upon the open swell.",
+      worldWidth: 1650,
+      waterY: 238,
+      weather: "mist",
+      baseWaveAmp: 2.4,
+      stormIntensity: 0.1,
+      allowResonance: false,
+      skyTint: 10272954,
+      waterColor: 1463133,
+      crestColor: 10216156,
+      windLabel: "GENTLE WEST BREEZE",
+      obstacles: [],
+      currents: [],
+      waveCrests: [],
+      docks: [],
+      discoveries: [
+        {
+          id: "voy_ref_salvage",
+          x: 780,
+          kind: "salvage",
+          label: "Net Driftwood & Copper Nails",
+          rewardMaterials: { timber: 1, fibre: 1 },
+          dialogue: [{ speaker: "Ila", text: "Good dry planks for Ketu\u2019s raft extensions." }]
+        }
+      ],
+      introDialogue: [
+        { speaker: "Ila", text: "The Refuge lantern beacons flicker softly on the western water." }
+      ],
+      arrivalX: 1450
+    },
+    drowned_capital: {
+      id: "drowned_capital",
+      title: "Voyage I \u2014 Escape from Vetravati",
+      subtitle: "Aftermath wreckage, floating eaves, and the first shadow beneath the hull.",
+      worldWidth: 2850,
+      waterY: 242,
+      weather: "aftermath",
+      baseWaveAmp: 3.2,
+      stormIntensity: 0.25,
+      allowResonance: false,
+      skyTint: 7310230,
+      waterColor: 1461596,
+      crestColor: 8378591,
+      windLabel: "UNSTEADY AFTERMATH SWELL",
+      obstacles: [
+        { id: "v1_wreck_1", kind: "wreckage", x: 560, yOffset: -8, w: 68, h: 24 },
+        { id: "v1_wreck_2", kind: "wreckage", x: 1640, yOffset: -10, w: 78, h: 26 },
+        { id: "v1_wreck_3", kind: "wreckage", x: 2140, yOffset: -8, w: 72, h: 24 }
+      ],
+      currents: [
+        { id: "v1_cur_1", x: 900, w: 320, vx: -22 }
+      ],
+      waveCrests: [],
+      docks: [
+        {
+          id: "v1_repair_pier",
+          x: 1120,
+          label: "Steady against Sunken Cornice & Patch Hull",
+          kind: "emergency_lee",
+          healsHull: true,
+          rewardMaterials: { timber: 1 },
+          dialogue: [
+            { speaker: "Ila", text: "A moment to wedge oakum into the hull seams. Use [S] / Down anytime to drop anchor and steady the bow." }
+          ]
+        }
+      ],
+      discoveries: [
+        {
+          id: "v1_rescue_stragglers",
+          x: 780,
+          kind: "survivor_rescue",
+          label: "Pull Aboard Canal Families on Rooftop Raft",
+          rescueName: "Canal Stragglers",
+          rewardMaterials: { fibre: 2 },
+          dialogue: [
+            { speaker: "Stranded Ferryman", text: "Over here! Our rudder snapped against the market gate\u2014make room beside your lantern!" },
+            { speaker: "Ila", text: "Hold my rope and step aboard slowly. Ketu is gathering survivors at a floating refuge." }
+          ]
+        },
+        {
+          id: "v1_wanderer",
+          x: 1420,
+          kind: "wanderer_crossing",
+          label: "Observe Colossal Silhouette Beneath the Keel",
+          dialogue: [voicedLine("vo_voy1_wanderer_sight")]
+        },
+        {
+          id: "v1_belltower",
+          x: 2020,
+          kind: "submerged_landmark",
+          label: "Survey Half-Sunken Vetravati Gatehouse",
+          rewardMaterials: { metal: 1, resin: 1 },
+          dialogue: [
+            { speaker: "Ila", text: "Only the brass finial of the south watchtower still breaks water. Devaki... please hold on." }
+          ]
+        }
+      ],
+      introDialogue: [voicedLine("vo_voy1_ila_aftermath")],
+      arrivalX: 2640
+    },
+    canopy_sea: {
+      id: "canopy_sea",
+      title: "Voyage II \u2014 Into the Canopy Sea",
+      subtitle: "Flooded banyan corridors, shifting currents, and a root-choked sluice.",
+      worldWidth: 3050,
+      waterY: 240,
+      weather: "mist",
+      baseWaveAmp: 2.5,
+      stormIntensity: 0.18,
+      allowResonance: false,
+      skyTint: 8171656,
+      waterColor: 1265220,
+      crestColor: 8118440,
+      windLabel: "CROSS-CANOPY EDDY",
+      obstacles: [
+        { id: "v2_root_1", kind: "banyan_root", x: 640, yOffset: -18, w: 66, h: 36 },
+        { id: "v2_log_gate", kind: "banyan_root", x: 1680, yOffset: -24, w: 62, h: 48, clearedBySwitchId: "v2_log_cleared" },
+        { id: "v2_root_2", kind: "banyan_root", x: 2290, yOffset: -16, w: 72, h: 34 }
+      ],
+      currents: [
+        { id: "v2_eddy_1", x: 1050, w: 480, vx: -36, clearedBySwitchId: "v2_log_cleared" }
+      ],
+      waveCrests: [],
+      docks: [
+        {
+          id: "v2_root_dock",
+          x: 1520,
+          label: "Anchor at Submerged Root Platform & Clear Blocked Channel",
+          kind: "salvage_platform",
+          switchId: "v2_log_cleared",
+          switchLabel: "Pry Jammed Banyan Timber Gate Open",
+          healsHull: true,
+          rewardMaterials: { fibre: 2, timber: 1 },
+          dialogue: [
+            { speaker: "Ila", text: "The driftwood jam snapped loose! The channel east into the Canopy Sea runs free again." }
+          ]
+        }
+      ],
+      discoveries: [
+        {
+          id: "v2_lantern_crate",
+          x: 920,
+          kind: "salvage",
+          label: "Recover Braided Banyan Cordage",
+          rewardMaterials: { fibre: 2, resin: 1 },
+          dialogue: [{ speaker: "Ila", text: "Tough aerial fibre\u2014perfect for reinforcing climbing lines." }]
+        },
+        {
+          id: "v2_alt_grove_spire",
+          x: 2050,
+          kind: "submerged_landmark",
+          label: "Inspect Carvings Inside Hollow Banyan Arch",
+          rewardMaterials: { metal: 1 },
+          dialogue: [{ speaker: "Ila", text: "Chisel marks beneath three fathoms of water\u2014older than any timber carpenter in Vetravati." }]
+        }
+      ],
+      introDialogue: [voicedLine("vo_voy2_ketu_roots")],
+      arrivalX: 2840
+    },
+    sunken_observatory: {
+      id: "sunken_observatory",
+      title: "Voyage III \u2014 The Storm Passage",
+      subtitle: "Cross-swells, rolling thunderheads, and telegraphed squall crests.",
+      worldWidth: 3250,
+      waterY: 238,
+      weather: "storm",
+      baseWaveAmp: 6.2,
+      stormIntensity: 0.92,
+      allowResonance: false,
+      skyTint: 5400962,
+      waterColor: 1257549,
+      crestColor: 9097456,
+      windLabel: "SQUALL GALE WESTWARD",
+      obstacles: [
+        { id: "v3_deb_1", kind: "storm_debris", x: 740, yOffset: -10, w: 62, h: 24 },
+        { id: "v3_deb_2", kind: "storm_debris", x: 1310, yOffset: -12, w: 68, h: 26 },
+        { id: "v3_deb_3", kind: "storm_debris", x: 2240, yOffset: -10, w: 74, h: 26 }
+      ],
+      currents: [
+        { id: "v3_wind_1", x: 520, w: 920, vx: -34 },
+        { id: "v3_wind_2", x: 1850, w: 900, vx: -42 }
+      ],
+      waveCrests: [
+        { id: "v3_crest_1", baseX: 1120, speed: 56, height: 18 },
+        { id: "v3_crest_2", baseX: 2050, speed: 62, height: 22 },
+        { id: "v3_crest_3", baseX: 2680, speed: 58, height: 18 }
+      ],
+      docks: [
+        {
+          id: "v3_emergency_lee",
+          x: 1640,
+          label: "Shelter Behind Basalt Sea-Stack & Repair Hull",
+          kind: "emergency_lee",
+          healsHull: true,
+          rewardMaterials: { timber: 2, metal: 1 },
+          dialogue: [
+            { speaker: "Ketu", text: "Catch your breath under the stone lee, Ila! Nail those loose strakes before we breast the second squall." }
+          ]
+        }
+      ],
+      discoveries: [
+        {
+          id: "v3_astrolabe_shard",
+          x: 960,
+          kind: "salvage",
+          label: "Reel Storm-Tossed Brass Sector",
+          rewardMaterials: { metal: 2 },
+          dialogue: [{ speaker: "Ila", text: "This brass ring belongs to a sunken meridian table ahead." }]
+        },
+        {
+          id: "v3_submerged_dome",
+          x: 2450,
+          kind: "submerged_landmark",
+          label: "Witness Observatory Domes Breaking the Waves",
+          rewardMaterials: { resin: 1 },
+          dialogue: [{ speaker: "Ila", text: "Look east through the lightning\u2014astronomical rings rising straight out of the storm trench!" }]
+        }
+      ],
+      introDialogue: [voicedLine("vo_voy3_ketu_storm")],
+      arrivalX: 3040
+    },
+    salt_kingdom: {
+      id: "salt_kingdom",
+      title: "Voyage IV \u2014 The Silent Sea",
+      subtitle: "Dead-calm brine water, phantom reflections, and a bridge buried in memory.",
+      worldWidth: 2950,
+      waterY: 238,
+      weather: "still",
+      baseWaveAmp: 0.6,
+      stormIntensity: 0,
+      allowResonance: true,
+      skyTint: 12761304,
+      waterColor: 2893896,
+      crestColor: 14274288,
+      hasMirrorGhost: {
+        x: 1080,
+        label: "Salt Minaret Reflection (absent in the sky above)"
+      },
+      windLabel: "DEAD CALM \u2014 ZERO DRIFT",
+      obstacles: [
+        { id: "v4_reef_gate", kind: "reef_gate", x: 1620, yOffset: -26, w: 68, h: 52, states: ["A"] }
+      ],
+      currents: [],
+      waveCrests: [],
+      docks: [
+        {
+          id: "v4_resonance_buoy",
+          x: 1470,
+          label: "Sound Survey Instrument [Q] Across Silent Reef",
+          kind: "resonance_buoy",
+          rewardMaterials: { resin: 2 },
+          dialogue: [
+            { speaker: "Ila", text: "Look\u2014in the Remembered World [Q], that stone barrier parts into a grand salt-arch canal!" }
+          ]
+        }
+      ],
+      discoveries: [
+        {
+          id: "v4_mirror_study",
+          x: 1080,
+          kind: "submerged_landmark",
+          label: "Study Impossible Inverted Spire Reflection",
+          dialogue: [voicedLine("vo_voy4_ila_mirror")]
+        },
+        {
+          id: "v4_salt_cask",
+          x: 2150,
+          kind: "salvage",
+          label: "Collect Salt-Sealed Resin Flask",
+          rewardMaterials: { resin: 2, metal: 1 },
+          dialogue: [{ speaker: "Ila", text: "Preserved perfectly in mineral salt\u2014like nothing ever aged here." }]
+        }
+      ],
+      introDialogue: [
+        { speaker: "Ila", text: "Even the waves have stopped here... Wait\u2014why are spires reflected in water beneath an empty sky?" }
+      ],
+      arrivalX: 2740
+    },
+    abyssal_archive: {
+      id: "abyssal_archive",
+      title: "Voyage V \u2014 The Deep Current",
+      subtitle: "Fierce trench outflows requiring an anchor dive beneath the hull.",
+      worldWidth: 3150,
+      waterY: 238,
+      weather: "abyss",
+      baseWaveAmp: 3.4,
+      stormIntensity: 0.45,
+      allowResonance: true,
+      skyTint: 4545144,
+      waterColor: 596787,
+      crestColor: 5428952,
+      windLabel: "OPPOSING TRENCH OUTFLOW",
+      obstacles: [
+        { id: "v5_trench_gate", kind: "abyssal_current_gate", x: 1580, yOffset: -24, w: 66, h: 48, clearedBySwitchId: "v5_sluice_opened" }
+      ],
+      currents: [
+        { id: "v5_opposing_1", x: 1080, w: 720, vx: -62, clearedBySwitchId: "v5_sluice_opened" }
+      ],
+      waveCrests: [
+        { id: "v5_crest_1", baseX: 2240, speed: 52, height: 15 }
+      ],
+      docks: [
+        {
+          id: "v5_dive_trench",
+          x: 1210,
+          label: "Drop Anchor & Dive Beneath Hull to Unlatch Trench Sluice",
+          kind: "dive_trench",
+          switchId: "v5_sluice_opened",
+          switchLabel: "Strike Submerged Trench Lock & Reopen Passage",
+          diveDepthY: 324,
+          healsHull: true,
+          rewardMaterials: { metal: 2, resin: 2 },
+          dialogue: [
+            { speaker: "Ila", text: "The bronze sluice valve dropped cleanly! The opposing outflow just subsided." }
+          ]
+        }
+      ],
+      discoveries: [
+        {
+          id: "v5_wanderer_deep",
+          x: 2040,
+          kind: "wanderer_crossing",
+          label: "Cross Paths with the Luminous Wanderer",
+          rewardMaterials: { resin: 2 },
+          dialogue: [
+            { speaker: "Ila", text: "It remembers the current paths better than any compass. Look how the dark water glows along its wake." }
+          ]
+        }
+      ],
+      introDialogue: [voicedLine("vo_voy5_ila_deep")],
+      arrivalX: 2940
+    },
+    last_shore: {
+      id: "last_shore",
+      title: "Voyage VI \u2014 The Broken Horizon",
+      subtitle: "Reversing tides, floating fragments, and shifting ages upon the edge of creation.",
+      worldWidth: 3400,
+      waterY: 238,
+      weather: "cosmic",
+      baseWaveAmp: 4.5,
+      stormIntensity: 0.65,
+      allowResonance: true,
+      skyTint: 9338562,
+      waterColor: 1054778,
+      crestColor: 15912842,
+      hasMirrorGhost: {
+        x: 1380,
+        label: "Inverted Stars Reflecting Upward Through the Waves"
+      },
+      windLabel: "DESTABILIZED COSMIC TIDE",
+      obstacles: [
+        { id: "v6_phase_spire_1", kind: "phase_spire", x: 1120, yOffset: -24, w: 68, h: 48, states: ["A"] },
+        { id: "v6_phase_spire_2", kind: "phase_spire", x: 2080, yOffset: -24, w: 72, h: 48, states: ["A", "B"] }
+      ],
+      currents: [
+        { id: "v6_rev_cur_1", x: 820, w: 420, vx: -46, states: ["A"] },
+        { id: "v6_rev_cur_2", x: 1820, w: 500, vx: -50, states: ["B"] }
+      ],
+      waveCrests: [
+        { id: "v6_crest_1", baseX: 1580, speed: 60, height: 18 },
+        { id: "v6_crest_2", baseX: 2560, speed: 64, height: 20 }
+      ],
+      docks: [
+        {
+          id: "v6_anchor_lee",
+          x: 1740,
+          label: "Rest Beside Floating Salt Terrace & Mend Hull",
+          kind: "emergency_lee",
+          healsHull: true,
+          rewardMaterials: { resin: 2, timber: 1 },
+          dialogue: [
+            { speaker: "Ketu", text: "Sky below, ocean above... Stay steady, Ila. The Keeper\u2019s final anchor lies just beyond this reef." }
+          ]
+        }
+      ],
+      discoveries: [
+        {
+          id: "v6_keeper_echo",
+          x: 2480,
+          kind: "keeper_echo",
+          label: "Listen to The Keeper\u2019s Recorded Archive Voice",
+          dialogue: [
+            {
+              speaker: "Archive Echo (The Keeper)",
+              text: "Before this ocean, three heavens sang and vanished. Why blame a mortal archivist for hammering iron into memory to keep them?"
+            }
+          ]
+        }
+      ],
+      introDialogue: [voicedLine("vo_voy6_ketu_horizon")],
+      arrivalX: 3180
+    }
+  };
+
+  // src/scenes/OceanVoyageScene.ts
   var OceanVoyageScene = class extends import_phaser3.default.Scene {
     constructor() {
       super({ key: "OceanVoyageScene" });
       __publicField(this, "deps");
       __publicField(this, "targetRegion", "drowned_capital");
+      __publicField(this, "voyage");
       __publicField(this, "skyTile");
+      __publicField(this, "worldGraphics");
       __publicField(this, "waterGraphics");
       __publicField(this, "fxGraphics");
       __publicField(this, "lightGraphics");
@@ -6476,19 +8490,44 @@
       __publicField(this, "ilaSprite");
       __publicField(this, "wandererSprite");
       __publicField(this, "jellies", []);
-      __publicField(this, "salvageCrates", []);
       __publicField(this, "buoySprite");
-      __publicField(this, "spireLandmarkX", 680);
-      __publicField(this, "spireSurveyed", false);
+      __publicField(this, "dockSprites", /* @__PURE__ */ new Map());
+      __publicField(this, "discoverySprites", /* @__PURE__ */ new Map());
+      // Boat & player voyage state
       __publicField(this, "boatX", 110);
       __publicField(this, "boatY", 238);
-      __publicField(this, "boatVx", 0);
+      __publicField(this, "boatVx", 20);
       __publicField(this, "anchored", false);
+      __publicField(this, "hull", 100);
+      __publicField(this, "hitCooldown", 0);
       __publicField(this, "facing", 1);
+      __publicField(this, "realityState", "A");
+      __publicField(this, "isCalmFastMode", false);
+      // Foot / Underwater investigation inside voyages (e.g. Voyage II Root Gate, Voyage V Dive Trench)
+      __publicField(this, "subMode", "boat");
+      __publicField(this, "activeDock", null);
+      __publicField(this, "px", 110);
+      __publicField(this, "py", 238);
+      __publicField(this, "pvx", 0);
+      __publicField(this, "pvy", 0);
+      __publicField(this, "breath", 1);
+      // Progress within this voyage
+      __publicField(this, "flippedSwitches", /* @__PURE__ */ new Set());
+      __publicField(this, "clearedObstacles", /* @__PURE__ */ new Set());
+      __publicField(this, "waveCrests", []);
+      __publicField(this, "droplets", []);
+      __publicField(this, "rainDrops", []);
+      // Dialogue & cinematics
+      __publicField(this, "dialogueQueue", []);
+      __publicField(this, "dialogueActive", false);
+      __publicField(this, "onDialogueDone", null);
+      __publicField(this, "director");
+      __publicField(this, "camFocusX");
+      __publicField(this, "camZoom", 1);
       __publicField(this, "timeAcc", 0);
       __publicField(this, "arrived", false);
       __publicField(this, "isPaused", false);
-      __publicField(this, "droplets", []);
+      __publicField(this, "introShown", false);
       __publicField(this, "inputTracker", new InputTracker());
     }
     configure(deps) {
@@ -6496,119 +8535,330 @@
     }
     setDestination(regionId) {
       this.targetRegion = regionId;
+      this.voyage = VOYAGES[regionId];
     }
     setPaused(paused) {
       this.isPaused = paused;
+      this.inputTracker.clearTransient();
+      this.deps.voice.setPaused(paused);
       this.deps.ui.showPauseModal(paused, "Paused");
       this.deps.onScreenChange(paused ? "paused" : "playing");
       setTouchGamepadMode(paused ? "menu" : "boat");
+    }
+    advanceDialogue() {
+      if (!this.dialogueActive) return;
+      this.deps.audio.playSfx("chime", 0.05, 0.35);
+      if (this.dialogueQueue.length > 0) {
+        const next = this.dialogueQueue.shift();
+        this.deps.ui.showDialogue(next);
+        this.deps.voice.playLine(next);
+      } else {
+        this.dialogueActive = false;
+        this.deps.ui.hideDialogue();
+        this.deps.voice.stop();
+        const cb = this.onDialogueDone;
+        this.onDialogueDone = null;
+        if (cb) cb();
+      }
+    }
+    startDialogue(lines, onDone) {
+      if (lines.length === 0) {
+        onDone?.();
+        return;
+      }
+      this.dialogueQueue = [...lines];
+      this.dialogueActive = true;
+      this.onDialogueDone = onDone ?? null;
+      const first = this.dialogueQueue.shift();
+      this.deps.ui.showDialogue(first);
+      this.deps.voice.playLine(first);
     }
     init(data) {
       if (data?.regionId && REGIONS[data.regionId]) {
         this.targetRegion = data.regionId;
       }
+      this.voyage = VOYAGES[this.targetRegion] ?? VOYAGES.drowned_capital;
+      const save = this.deps?.getSave();
+      this.isCalmFastMode = Boolean(save && save.completedVoyages.includes(this.targetRegion));
       this.boatX = 110;
-      this.boatY = 238;
-      this.boatVx = 32;
+      this.boatY = this.voyage.waterY;
+      this.boatVx = 24;
       this.anchored = false;
+      this.hull = 100;
+      this.hitCooldown = 0;
       this.facing = 1;
+      this.realityState = "A";
+      this.subMode = "boat";
+      this.activeDock = null;
+      this.px = 110;
+      this.py = this.voyage.waterY;
+      this.pvx = 0;
+      this.pvy = 0;
+      this.breath = 1;
+      this.flippedSwitches.clear();
+      this.clearedObstacles.clear();
+      this.droplets = [];
+      this.rainDrops = [];
+      this.jellies = [];
+      this.dockSprites.clear();
+      this.discoverySprites.clear();
+      this.dialogueQueue = [];
+      this.dialogueActive = false;
+      this.onDialogueDone = null;
+      this.camFocusX = void 0;
+      this.camZoom = 1;
       this.timeAcc = 0;
       this.arrived = false;
       this.isPaused = false;
-      this.spireSurveyed = false;
-      this.droplets = [];
-      this.jellies = [];
-      this.salvageCrates = [];
+      this.introShown = false;
+      this.waveCrests = this.voyage.waveCrests.map((w) => ({
+        id: w.id,
+        x: w.baseX,
+        speed: w.speed,
+        height: w.height
+      }));
     }
     create() {
       const dest = REGIONS[this.targetRegion];
       const save = this.deps.getSave();
       ensurePixelArtTextures(this);
       this.inputTracker.clearTransient();
-      this.cameras.main.setBounds(0, 0, 1400, 360);
-      this.cameras.main.setBackgroundColor("#0e1c28");
+      this.director = new CinematicDirector({
+        onShowLetterbox: (active) => this.deps.ui.setLetterbox(active),
+        onCameraTarget: (x, _y, z) => {
+          this.camFocusX = x;
+          this.camZoom = z ?? 1;
+        },
+        onPlayDialogue: (lines, done) => this.startDialogue(lines, done),
+        onShowAmbientCaption: (sp, txt, dur) => this.deps.ui.showAmbientCaption(sp, txt, dur),
+        onPlaySfx: (k) => this.deps.audio.playSfx(k, 0.05, 0.8),
+        onFadeMusic: () => this.deps.audio.fadeMusicOut(2e3)
+      });
+      const routeWidth = this.isCalmFastMode ? Math.min(1800, this.voyage.worldWidth) : this.voyage.worldWidth;
+      this.cameras.main.setBounds(0, 0, routeWidth, 360);
+      this.cameras.main.setBackgroundColor("#0c1722");
       this.cameras.main.roundPixels = true;
       const skyKey = dest.bgKey === "bg_mid" ? "bg_sky" : dest.bgKey;
       this.skyTile = this.add.tileSprite(0, 0, 640, 360, skyKey).setOrigin(0, 0).setScrollFactor(0).setDepth(0);
       this.skyTile.setTileScale(0.35, 0.35);
-      this.skyTile.setTint(dest.paletteTint);
-      const landmarkG = this.add.graphics().setDepth(2);
-      landmarkG.fillStyle(1977398, 0.55);
-      landmarkG.fillRect(this.spireLandmarkX - 18, 138, 36, 130);
-      landmarkG.fillTriangle(
-        this.spireLandmarkX - 24,
-        138,
-        this.spireLandmarkX,
-        102,
-        this.spireLandmarkX + 24,
-        138
-      );
-      this.wandererSprite = this.add.sprite(480, 302, "px_wanderer").setOrigin(0.5, 0.5).setScale(1.1).setAlpha(0.72).setDepth(5);
-      for (let i = 0; i < 6; i++) {
-        const sp = this.add.sprite(260 + i * 165, 278 + i % 3 * 18, "px_lantern_jelly").setOrigin(0.5, 0.5).setScale(0.85).setAlpha(0.85).setDepth(6);
+      this.skyTile.setTint(this.voyage.skyTint);
+      this.worldGraphics = this.add.graphics().setDepth(3);
+      const wanderX = Math.round(routeWidth * 0.46);
+      this.wandererSprite = this.add.sprite(wanderX, 310, "px_wanderer").setOrigin(0.5, 0.5).setScale(this.targetRegion === "drowned_capital" ? 1.75 : 1.35).setAlpha(0.74).setDepth(5);
+      for (let i = 0; i < 8; i++) {
+        const sp = this.add.sprite(240 + i * 310, 276 + i % 3 * 18, "px_lantern_jelly").setOrigin(0.5, 0.5).setScale(0.9).setAlpha(0.84).setDepth(6);
         this.jellies.push({ sprite: sp, baseY: sp.y, phase: i * 0.9 });
       }
-      const crateDefs = [
-        { x: 430, reward: "timber" },
-        { x: 890, reward: "resin" }
-      ];
-      for (const cd of crateDefs) {
-        const sp = this.add.sprite(cd.x, 240, "px_salvage_crate").setOrigin(0.5, 0.65).setDepth(8);
-        this.salvageCrates.push({ x: cd.x, collected: false, sprite: sp, reward: cd.reward });
+      if (!this.isCalmFastMode) {
+        for (const d of this.voyage.docks) {
+          const sp = this.add.sprite(d.x, this.voyage.waterY - 4, d.kind === "resonance_buoy" ? "observatory_dial" : "px_nav_mark").setOrigin(0.5, 0.75).setScale(d.kind === "resonance_buoy" ? 0.16 : 1.15).setDepth(8);
+          this.dockSprites.set(d.id, sp);
+        }
+        for (const ev of this.voyage.discoveries) {
+          const alreadyClaimed = save.collectedVoyageRewards.includes(ev.id);
+          const tex = ev.kind === "survivor_rescue" ? "villager" : ev.kind === "submerged_landmark" || ev.kind === "keeper_echo" ? "observatory_dial" : "px_salvage_crate";
+          const sp = this.add.sprite(ev.x, this.voyage.waterY - 4, tex).setOrigin(0.5, 0.85).setScale(tex === "villager" ? 0.14 : tex === "observatory_dial" ? 0.16 : 1).setDepth(8);
+          if (alreadyClaimed) sp.setAlpha(0.35);
+          this.discoverySprites.set(ev.id, sp);
+        }
       }
-      this.buoySprite = this.add.sprite(1220, 232, "px_nav_mark").setOrigin(0.5, 0.7).setScale(1.25).setDepth(8);
+      const arriveX = this.isCalmFastMode ? routeWidth - 180 : this.voyage.arrivalX;
+      this.buoySprite = this.add.sprite(arriveX, this.voyage.waterY - 6, "px_nav_mark").setOrigin(0.5, 0.7).setScale(1.3).setDepth(8);
       this.boatSprite = this.add.sprite(this.boatX, this.boatY, "ferry_boat").setOrigin(0.5, 0.78).setScale(0.28).setDepth(10);
       if (save.boatLevel > 1) this.boatSprite.setTint(16772562);
-      this.ilaSprite = this.add.sprite(this.boatX - 4, this.boatY - 8, "ila_idle").setOrigin(0.5, 1).setScale(0.135).setDepth(9.5);
+      this.ilaSprite = this.add.sprite(this.boatX - 4, this.boatY - 8, "ila_idle").setOrigin(0.5, 1).setScale(0.14).setDepth(10.5);
       this.waterGraphics = this.add.graphics().setDepth(11);
       this.fxGraphics = this.add.graphics().setDepth(12);
       this.lightGraphics = this.add.graphics().setScrollFactor(0).setDepth(13);
+      for (let i = 0; i < 42; i++) {
+        this.rainDrops.push({
+          x: Math.random() * 680,
+          y: Math.random() * 360,
+          speed: 190 + Math.random() * 140,
+          len: 8 + Math.random() * 6
+        });
+      }
       this.deps.audio.unlock();
       this.deps.audio.setSubmerged(false);
-      this.deps.audio.playMusic("ocean");
+      this.deps.audio.setStormIntensity(this.isCalmFastMode ? 0.1 : this.voyage.stormIntensity);
+      this.deps.audio.playMusic(this.voyage.weather === "abyss" || this.voyage.weather === "storm" ? "deluge" : "ocean");
       this.deps.ui.showTitleScreen(false);
       this.deps.ui.showInteractPrompt(null);
+      this.deps.ui.showNextHorizonPrompt(null);
       this.deps.ui.setRegionMode(false);
       this.deps.ui.setLocationAndObjective(
-        `Open Sea \u2014 Sailing to ${dest.name}`,
-        "Steer east [D / Right] across the sea \u2022 Collect floating salvage [E] \u2022 Dock at the eastern beacon"
+        this.isCalmFastMode ? `Charted Route \u2014 Sailing to ${dest.name}` : this.voyage.title,
+        this.isCalmFastMode ? "Known sea lane: smooth wind east to harbor (or open Chart [M])" : `${this.voyage.subtitle} (${this.voyage.windLabel})`
       );
-      this.deps.ui.showToast(`Setting Sail for ${dest.name}`, 3);
+      this.deps.ui.showToast(this.isCalmFastMode ? `Quick Passage: ${dest.shortName}` : this.voyage.title, 3.2);
       this.deps.onScreenChange("playing");
       setTouchGamepadMode("boat");
+      const introKey = `voy_intro_${this.targetRegion}`;
+      if (!this.isCalmFastMode && !save.seenNarrativeEvents.includes(introKey) && this.voyage.introDialogue.length > 0) {
+        save.seenNarrativeEvents.push(introKey);
+        this.deps.onSaveProgress(save);
+        this.introShown = true;
+        const line = this.voyage.introDialogue[0];
+        this.deps.ui.showAmbientCaption(line.speaker, line.text, 5.2);
+        this.deps.voice.playLine(line);
+      }
     }
     update(_time, delta) {
       if (this.isPaused || this.arrived || !this.scene.isActive()) return;
       const dt = Math.min(0.05, delta / 1e3);
       this.timeAcc += dt;
+      if (this.hitCooldown > 0) this.hitCooldown = Math.max(0, this.hitCooldown - dt);
       const save = this.deps.getSave();
       save.playTimeSeconds += dt;
       const input = this.inputTracker.poll(save.settings);
       if (input.pauseJust) {
+        if (this.director.isRunning() && this.director.skip()) return;
         this.setPaused(true);
         return;
       }
+      if (this.dialogueActive) {
+        if (input.interactJust || input.jumpJust) {
+          this.advanceDialogue();
+        }
+        this.renderOceanScene(save, dt);
+        return;
+      }
+      this.director.update(dt);
+      if (input.chartJust) {
+        this.deps.ui.openWorldChart();
+        return;
+      }
+      if (input.resonanceJust && this.voyage.allowResonance) {
+        this.realityState = getNextRealityState(this.realityState, this.targetRegion === "last_shore");
+        this.deps.audio.playResonanceChord(this.realityState);
+        this.deps.ui.showToast(
+          this.realityState === "A" ? "Present Tide" : this.realityState === "B" ? "Remembered Era \u2014 Ghost canals revealed!" : "Older Creation \u2014 Abyssal spans aligned!",
+          2.2
+        );
+      }
+      if (this.subMode === "boat") {
+        this.updateBoatMode(dt, input, save);
+      } else if (this.subMode === "dock_walk") {
+        this.updateDockWalkMode(dt, input, save);
+      } else {
+        this.updateDiveMode(dt, input, save);
+      }
+      if (this.arrived || !this.scene.isActive()) return;
+      this.renderOceanScene(save, dt);
+    }
+    updateBoatMode(dt, input, save) {
+      const routeWidth = this.isCalmFastMode ? Math.min(1800, this.voyage.worldWidth) : this.voyage.worldWidth;
+      const arriveX = this.isCalmFastMode ? routeWidth - 180 : this.voyage.arrivalX;
       if (input.anchorJust) {
         this.anchored = !this.anchored;
         this.deps.audio.playSfx("rope", 0.1, 0.7);
-        this.deps.ui.showToast(this.anchored ? "Anchor dropped" : "Anchor weighed", 1.4);
+        this.deps.ui.showToast(this.anchored ? "Anchor dropped \u2014 hull steadied" : "Anchor weighed", 1.4);
       }
-      const speedBonus = 1 + (save.boatLevel - 1) * 0.24;
+      if (input.resetJust && this.hull < 90 && save.materials.timber > 0) {
+        save.materials.timber -= 1;
+        this.hull = clampHullCondition(this.hull, 35);
+        this.deps.onSaveProgress(save);
+        this.deps.audio.playSfx("rope", 0.08, 0.8);
+        this.deps.ui.showToast(`Hull patched (+35%, ${this.hull}/100) using 1 Timber`, 2.2);
+      }
+      let curVx = 0;
+      if (!this.isCalmFastMode) {
+        for (const cur of this.voyage.currents) {
+          if (cur.clearedBySwitchId && this.flippedSwitches.has(cur.clearedBySwitchId)) continue;
+          if (cur.states && !cur.states.includes(this.realityState)) continue;
+          if (this.boatX >= cur.x && this.boatX <= cur.x + cur.w) {
+            curVx += cur.vx;
+          }
+        }
+      }
+      const speedBonus = 1 + (save.boatLevel - 1) * 0.22;
       const sprintMult = input.sprint ? 1.35 : 1;
-      const targetVx = this.anchored ? 0 : (input.moveX * 130 + 18) * speedBonus * sprintMult;
-      this.boatVx = import_phaser3.default.Math.Linear(this.boatVx, targetVx, dt * 2.5);
-      this.boatX = import_phaser3.default.Math.Clamp(this.boatX + this.boatVx * dt, 45, 1280);
+      const baseSailVx = this.anchored ? 0 : input.moveX * 126 * speedBonus * sprintMult + (input.moveX === 0 ? 12 : 0) + curVx;
+      const brakeRate = this.anchored ? 6 : input.moveX * this.boatVx < 0 ? 4.5 : 2.5;
+      this.boatVx = import_phaser3.default.Math.Linear(this.boatVx, baseSailVx, Math.min(1, dt * brakeRate));
+      let nextBoatX = import_phaser3.default.Math.Clamp(this.boatX + this.boatVx * dt, 45, routeWidth - 55);
+      if (!this.isCalmFastMode) {
+        for (const ob of this.voyage.obstacles) {
+          if (this.clearedObstacles.has(ob.id)) continue;
+          if (ob.clearedBySwitchId && this.flippedSwitches.has(ob.clearedBySwitchId)) continue;
+          if (ob.states && !ob.states.includes(this.realityState)) continue;
+          const isNavigableHazard = (ob.kind === "wreckage" || ob.kind === "storm_debris" || ob.kind === "banyan_root") && !ob.clearedBySwitchId && !ob.states;
+          if (Math.abs(nextBoatX - ob.x) < ob.w * 0.55) {
+            if (isNavigableHazard) {
+              const impactSpeed2 = Math.abs(this.boatVx);
+              if (impactSpeed2 > 68 && this.hitCooldown <= 0) {
+                this.hitCooldown = 1.1;
+                this.hull = Math.max(15, clampHullCondition(this.hull, -8));
+                if (!save.settings.reducedShake) this.cameras.main.shake(150, 4e-3);
+                this.deps.ui.showToast("Scraped wreckage! Ease speed or press [E] / [Click] to push debris clear.", 2.2);
+              }
+              this.clearedObstacles.add(ob.id);
+              this.boatVx *= 0.45;
+              this.deps.audio.playSfx("splash", 0.12, 0.75);
+              continue;
+            }
+            const impactSpeed = Math.abs(this.boatVx);
+            nextBoatX = this.boatX - Math.sign(this.boatVx || 1) * 8;
+            this.boatVx = -this.boatVx * 0.35;
+            if (this.hitCooldown <= 0 && impactSpeed > 32) {
+              this.hitCooldown = 1.2;
+              const dmg = ob.kind === "reef_gate" || ob.kind === "abyssal_current_gate" ? 8 : 12;
+              this.hull = Math.max(15, clampHullCondition(this.hull, -dmg));
+              this.deps.audio.playSfx("gate", 0.15, 0.7);
+              if (!save.settings.reducedShake) this.cameras.main.shake(180, 5e-3);
+              const hint = ob.kind === "reef_gate" || ob.kind === "phase_spire" ? "Blocked by stone memory \u2014 Shift Resonance [Q] to pass!" : "Blocked channel \u2014 anchor at the nearby dock [E] to clear this passage!";
+              this.deps.ui.showToast(hint, 2.4);
+            }
+          }
+        }
+      }
+      if (!this.isCalmFastMode) {
+        for (const wc of this.waveCrests) {
+          wc.x -= wc.speed * dt;
+          if (wc.x < this.boatX - 420) {
+            wc.x = this.boatX + 520;
+          }
+          if (Math.abs(wc.x - this.boatX) < 18 && this.hitCooldown <= 0 && !this.anchored && Math.abs(this.boatVx) > 65) {
+            this.hitCooldown = 1.4;
+            this.hull = Math.max(15, clampHullCondition(this.hull, -10));
+            this.deps.audio.playSfx("splash", 0.15, 0.9);
+            this.deps.ui.showToast("Heavy swell! Drop anchor [S] when crest warnings approach.", 2.1);
+          }
+        }
+      }
+      this.boatX = nextBoatX;
       if (Math.abs(input.moveX) > 0) this.facing = input.moveX;
-      const waveY = 238 + Math.sin(this.timeAcc * 2.2 + this.boatX * 0.02) * 3;
+      const waveY = this.voyage.waterY + Math.sin(this.timeAcc * (this.voyage.stormIntensity > 0.5 ? 3.4 : 2.1) + this.boatX * 0.02) * this.voyage.baseWaveAmp;
       this.boatY = waveY;
       this.boatSprite.setPosition(Math.round(this.boatX), Math.round(this.boatY));
-      this.boatSprite.setAngle(Math.sin(this.timeAcc * 2) * 2.4 + this.boatVx * 0.025);
+      this.boatSprite.setAngle(Math.sin(this.timeAcc * 2) * (1.8 + this.voyage.stormIntensity * 4) + this.boatVx * 0.022);
       this.ilaSprite.setPosition(Math.round(this.boatX - 4), Math.round(this.boatY - 8));
       this.ilaSprite.setFlipX(this.facing < 0);
       this.ilaSprite.setAngle(this.boatSprite.angle);
-      if (Math.abs(this.boatVx) > 18 && Math.random() < 0.4) {
+      if (!this.isCalmFastMode && this.targetRegion === "drowned_capital" && Math.abs(this.boatX - 1350) < 110) {
+        const seenKey = "voy1_wanderer_cinematic";
+        if (!save.seenNarrativeEvents.includes(seenKey)) {
+          save.seenNarrativeEvents.push(seenKey);
+          this.deps.onSaveProgress(save);
+          this.director.start({
+            id: seenKey,
+            skippable: true,
+            lockPlayerInput: false,
+            beats: [
+              {
+                durationSec: 4.5,
+                cameraFocusX: 1380,
+                letterbox: true,
+                sfx: "rumble",
+                ambientBanner: "An immense ancient silhouette glides quietly beneath the ferry..."
+              }
+            ]
+          });
+        }
+      }
+      if (Math.abs(this.boatVx) > 20 && Math.random() < 0.45) {
         this.droplets.push({
-          x: this.boatX - Math.sign(this.boatVx) * 38,
+          x: this.boatX - Math.sign(this.boatVx) * 34,
           y: this.boatY + 2,
           vx: -this.boatVx * 0.25,
           vy: -12 - Math.random() * 14,
@@ -6617,98 +8867,382 @@
           size: 2
         });
       }
-      this.wandererSprite.x += 18 * dt;
-      this.wandererSprite.y = 302 + Math.sin(this.timeAcc * 1.1) * 6;
-      if (this.wandererSprite.x > 1480) this.wandererSprite.x = -100;
+      let prompt = null;
+      let action = null;
+      if (this.boatX >= arriveX - 85) {
+        prompt = `[E] Dock at ${REGIONS[this.targetRegion].name}`;
+        action = () => this.arrive();
+      } else if (!this.isCalmFastMode) {
+        for (const d of this.voyage.docks) {
+          if (Math.abs(this.boatX - d.x) < 70) {
+            prompt = `[E] ${d.label}`;
+            action = () => this.interactDock(d, save);
+            break;
+          }
+        }
+        if (!action) {
+          for (const ob of this.voyage.obstacles) {
+            if (this.clearedObstacles.has(ob.id)) continue;
+            const isNavigableHazard = (ob.kind === "wreckage" || ob.kind === "storm_debris" || ob.kind === "banyan_root") && !ob.clearedBySwitchId && !ob.states;
+            if (isNavigableHazard && Math.abs(this.boatX - ob.x) < ob.w + 60) {
+              prompt = "[E / Click] Push Floating Debris Clear";
+              action = () => {
+                this.clearedObstacles.add(ob.id);
+                this.deps.audio.playWeaponSfx("sweep");
+                this.deps.audio.playSfx("splash", 0.1, 0.8);
+                this.deps.ui.showToast("Pushed floating debris aside with the Boatwright\u2019s Spear!", 1.8);
+              };
+              break;
+            }
+          }
+        }
+        if (!action) {
+          for (const ev of this.voyage.discoveries) {
+            const alreadyDone = save.collectedVoyageRewards.includes(ev.id);
+            const dist = Math.abs(this.boatX - ev.x);
+            const range = ev.requiresTether || save.equipment.includes("tethered_spear") ? 105 : 68;
+            if (!alreadyDone && dist < range) {
+              prompt = `[E] ${ev.label}`;
+              action = () => this.claimDiscovery(ev, save);
+              break;
+            }
+          }
+        }
+      }
+      if (!prompt && this.hull < 65 && save.materials.timber > 0) {
+        prompt = "[R] Patch Hull (+35% for 1 Timber)";
+      }
+      this.deps.ui.showInteractPrompt(prompt);
+      if ((input.interactJust || input.lightJust) && action) action();
+      if (this.arrived || !this.scene.isActive()) return;
+      if (this.boatX >= arriveX) {
+        this.arrive();
+      }
+    }
+    interactDock(d, save) {
+      this.anchored = true;
+      this.boatVx = 0;
+      if (d.healsHull && this.hull < 100) {
+        this.hull = 100;
+        this.deps.ui.showToast("Hull patched cleanly in sheltered water!", 2.2);
+      }
+      if (d.kind === "resonance_buoy") {
+        this.realityState = getNextRealityState(this.realityState, false);
+        this.deps.audio.playResonanceChord(this.realityState);
+        if (d.dialogue) this.startDialogue(d.dialogue);
+        return;
+      }
+      if (d.kind === "dive_trench") {
+        if (d.switchId && this.flippedSwitches.has(d.switchId)) {
+          this.deps.ui.showToast("Trench sluice is already open.", 1.8);
+          return;
+        }
+        this.subMode = "dive";
+        this.activeDock = d;
+        this.px = this.boatX;
+        this.py = this.boatY + 18;
+        this.breath = 1;
+        this.deps.audio.setSubmerged(true);
+        this.deps.audio.playSfx("splash", 0.08, 0.8);
+        this.deps.ui.showToast("Diving beneath the hull! Swim down [S] & pull sluice [E].", 2.6);
+        return;
+      }
+      if (d.kind === "salvage_platform") {
+        if (d.switchId && this.flippedSwitches.has(d.switchId)) {
+          this.deps.ui.showToast("Root passage is already clear.", 1.8);
+          return;
+        }
+        this.subMode = "dock_walk";
+        this.activeDock = d;
+        this.px = d.x - 12;
+        this.py = this.voyage.waterY - 12;
+        this.deps.audio.playSfx("step", 0.08, 0.7);
+        this.deps.ui.showToast("Stepped onto root platform \u2014 release the jammed gate [E].", 2.4);
+        return;
+      }
+      this.claimDockReward(d, save);
+    }
+    updateDockWalkMode(dt, input, save) {
+      const dock = this.activeDock;
+      if (!dock) {
+        this.subMode = "boat";
+        return;
+      }
+      this.pvx = input.moveX * 84;
+      this.px = import_phaser3.default.Math.Clamp(this.px + this.pvx * dt, dock.x - 42, dock.x + 185);
+      this.py = this.voyage.waterY - 12;
+      this.facing = input.moveX !== 0 ? input.moveX : this.facing;
+      this.ilaSprite.setPosition(Math.round(this.px), Math.round(this.py)).setFlipX(this.facing < 0);
+      const switchX = dock.x + 145;
+      let prompt = null;
+      let action = null;
+      if (dock.switchId && !this.flippedSwitches.has(dock.switchId) && Math.abs(this.px - switchX) < 42) {
+        prompt = `[E] ${dock.switchLabel ?? "Clear Obstruction"}`;
+        action = () => {
+          this.flippedSwitches.add(dock.switchId);
+          this.deps.audio.playSfx("gate", 0.06, 0.85);
+          this.claimDockReward(dock, save);
+        };
+      } else if (Math.abs(this.px - this.boatX) < 52) {
+        prompt = "[E] Reboard Ferry Boat";
+        action = () => {
+          this.subMode = "boat";
+          this.activeDock = null;
+          this.anchored = false;
+        };
+      }
+      this.deps.ui.showInteractPrompt(prompt);
+      if (input.interactJust && action) action();
+    }
+    updateDiveMode(dt, input, save) {
+      const dock = this.activeDock;
+      if (!dock) {
+        this.subMode = "boat";
+        return;
+      }
+      const targetDepth = dock.diveDepthY ?? 320;
+      this.pvx = input.moveX * 92;
+      this.pvy = input.moveY * 82;
+      this.px = import_phaser3.default.Math.Clamp(this.px + this.pvx * dt, dock.x - 80, dock.x + 390);
+      this.py = import_phaser3.default.Math.Clamp(this.py + this.pvy * dt, this.voyage.waterY + 12, targetDepth + 20);
+      this.facing = input.moveX !== 0 ? input.moveX : this.facing;
+      this.ilaSprite.setPosition(Math.round(this.px), Math.round(this.py)).setFlipX(this.facing < 0);
+      const hasAirVessel = save.equipment.includes("air_vessel");
+      const drain = save.settings.extendedBreath ? 0.03 : hasAirVessel ? 0.04 : 0.07;
+      this.breath = Math.max(0.05, this.breath - dt * drain);
+      const sluiceX = dock.x + 320;
+      let prompt = null;
+      let action = null;
+      if (dock.switchId && !this.flippedSwitches.has(dock.switchId) && Math.hypot(this.px - sluiceX, this.py - targetDepth) < 48) {
+        prompt = `[E] ${dock.switchLabel ?? "Open Submerged Trench Sluice"}`;
+        action = () => {
+          this.flippedSwitches.add(dock.switchId);
+          this.deps.audio.playSfx("gate", 0.06, 0.9);
+          this.claimDockReward(dock, save);
+          this.subMode = "boat";
+          this.activeDock = null;
+          this.anchored = false;
+          this.deps.audio.setSubmerged(false);
+        };
+      } else if (Math.hypot(this.px - this.boatX, this.py - this.boatY) < 46) {
+        prompt = "[E] Surface & Climb Aboard Boat";
+        action = () => {
+          this.subMode = "boat";
+          this.activeDock = null;
+          this.anchored = false;
+          this.deps.audio.setSubmerged(false);
+        };
+      }
+      this.deps.ui.showInteractPrompt(prompt);
+      if (input.interactJust && action) action();
+    }
+    claimDockReward(d, save) {
+      const rewardKey = `dock_${d.id}`;
+      if (!save.collectedVoyageRewards.includes(rewardKey)) {
+        save.collectedVoyageRewards.push(rewardKey);
+        if (d.rewardMaterials) {
+          save.materials.timber += d.rewardMaterials.timber ?? 0;
+          save.materials.fibre += d.rewardMaterials.fibre ?? 0;
+          save.materials.metal += d.rewardMaterials.metal ?? 0;
+          save.materials.resin += d.rewardMaterials.resin ?? 0;
+        }
+        this.deps.onSaveProgress(save);
+      }
+      if (d.dialogue && d.dialogue.length > 0) {
+        this.startDialogue(d.dialogue);
+      }
+    }
+    claimDiscovery(ev, save) {
+      if (!save.collectedVoyageRewards.includes(ev.id)) {
+        save.collectedVoyageRewards.push(ev.id);
+        if (ev.rewardMaterials) {
+          save.materials.timber += ev.rewardMaterials.timber ?? 0;
+          save.materials.fibre += ev.rewardMaterials.fibre ?? 0;
+          save.materials.metal += ev.rewardMaterials.metal ?? 0;
+          save.materials.resin += ev.rewardMaterials.resin ?? 0;
+        }
+        if (ev.rescueName && !save.rescuedSurvivors.includes(ev.rescueName)) {
+          save.rescuedSurvivors.push(ev.rescueName);
+          if (!save.voyageRescues.includes(ev.rescueName)) save.voyageRescues.push(ev.rescueName);
+          this.deps.ui.showToast(`${ev.rescueName} aboard! They will settle at The Floating Refuge.`, 3.4);
+        } else {
+          this.deps.ui.showToast(`Discovery logged: ${ev.label}`, 2.4);
+        }
+        this.discoverySprites.get(ev.id)?.setAlpha(0.35);
+        this.deps.audio.playSfx("chime", 0.06, 0.8);
+        this.deps.onSaveProgress(save);
+      }
+      if (ev.dialogue && ev.dialogue.length > 0) {
+        this.startDialogue(ev.dialogue);
+      }
+    }
+    renderOceanScene(save, dt) {
+      const routeWidth = this.isCalmFastMode ? Math.min(1800, this.voyage.worldWidth) : this.voyage.worldWidth;
+      const cam = this.cameras.main;
+      const followX = this.camFocusX ?? (this.subMode === "boat" ? this.boatX + 95 : this.px);
+      cam.scrollX = import_phaser3.default.Math.Clamp(import_phaser3.default.Math.Linear(cam.scrollX, followX - 320, dt * 4.5), 0, Math.max(0, routeWidth - 640));
+      if (Math.abs(cam.zoom - this.camZoom) > 5e-3) {
+        cam.zoom = import_phaser3.default.Math.Linear(cam.zoom, this.camZoom, dt * 2.5);
+      }
+      this.skyTile.tilePositionX = cam.scrollX * 0.22;
+      this.wandererSprite.x += 16 * dt;
+      this.wandererSprite.y = 306 + Math.sin(this.timeAcc * 1.1) * 6;
+      if (this.wandererSprite.x > routeWidth + 80) this.wandererSprite.x = -120;
       for (const j of this.jellies) {
         j.phase += dt * 2.2;
         j.sprite.y = j.baseY + Math.sin(j.phase) * 7;
       }
-      for (const c of this.salvageCrates) {
-        if (!c.collected) {
-          c.sprite.y = 238 + Math.sin(this.timeAcc * 2.4 + c.x * 0.03) * 3;
+      this.buoySprite.y = this.voyage.waterY - 4 + Math.sin(this.timeAcc * 2.1) * 3;
+      this.worldGraphics.clear();
+      if (!this.isCalmFastMode) {
+        if (this.voyage.hasMirrorGhost) {
+          const gx = this.voyage.hasMirrorGhost.x;
+          this.worldGraphics.fillStyle(14471414, 0.26);
+          this.worldGraphics.fillRect(gx - 12, this.voyage.waterY + 12, 24, 64);
+          this.worldGraphics.fillTriangle(gx - 18, this.voyage.waterY + 76, gx, this.voyage.waterY + 108, gx + 18, this.voyage.waterY + 76);
         }
-      }
-      this.buoySprite.y = 234 + Math.sin(this.timeAcc * 2.1) * 3;
-      let prompt = null;
-      let action = null;
-      if (this.boatX >= 1150) {
-        prompt = `[E] Dock at ${REGIONS[this.targetRegion].name}`;
-        action = () => this.arrive();
-      } else {
-        for (const c of this.salvageCrates) {
-          if (!c.collected && Math.abs(this.boatX - c.x) < 62) {
-            prompt = `[E] Net Floating Salvage (${c.reward.toUpperCase()})`;
-            action = () => {
-              c.collected = true;
-              c.sprite.setVisible(false);
-              save.materials[c.reward] += 1;
-              this.deps.onSaveProgress(save);
-              this.deps.audio.playSfx("chime", 0.08, 0.7);
-              this.deps.ui.showToast(`Recovered +1 ${c.reward}!`, 2);
-            };
-            break;
+        for (const cur of this.voyage.currents) {
+          if (cur.clearedBySwitchId && this.flippedSwitches.has(cur.clearedBySwitchId)) continue;
+          if (cur.states && !cur.states.includes(this.realityState)) continue;
+          this.worldGraphics.lineStyle(1.5, 7790832, 0.55);
+          for (let i = 0; i < 6; i++) {
+            const sx = cur.x + (i / 6 + this.timeAcc * 0.35) % 1 * cur.w;
+            const sy = this.voyage.waterY + 16 + i % 3 * 14;
+            this.worldGraphics.beginPath();
+            this.worldGraphics.moveTo(sx, sy);
+            this.worldGraphics.lineTo(sx - 16, sy);
+            this.worldGraphics.strokePath();
           }
         }
-        if (!action && !this.spireSurveyed && Math.abs(this.boatX - this.spireLandmarkX) < 68) {
-          prompt = "[E] Survey Sunken Spire Landmark";
-          action = () => {
-            this.spireSurveyed = true;
-            save.materials.fibre += 1;
-            this.deps.onSaveProgress(save);
-            this.deps.audio.playSfx("chime", 0.04, 0.65);
-            this.deps.ui.showToast("Sunken Spire logged \u2014 carved water-marks match Vetravati (+1 Fibre)", 3.2);
-          };
+        for (const ob of this.voyage.obstacles) {
+          if (this.clearedObstacles.has(ob.id)) continue;
+          if (ob.clearedBySwitchId && this.flippedSwitches.has(ob.clearedBySwitchId)) continue;
+          if (ob.states && !ob.states.includes(this.realityState)) {
+            this.worldGraphics.lineStyle(1, 14268671, 0.25);
+            this.worldGraphics.strokeRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
+            continue;
+          }
+          const col = ob.kind === "banyan_root" ? 5191974 : ob.kind === "reef_gate" || ob.kind === "phase_spire" ? 8021398 : 7227180;
+          this.worldGraphics.fillStyle(col, 0.94);
+          this.worldGraphics.fillRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
+          this.worldGraphics.lineStyle(1.5, 14264432, 0.7);
+          this.worldGraphics.strokeRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
+        }
+        for (const ev of this.voyage.discoveries) {
+          if (ev.kind === "survivor_rescue") {
+            this.worldGraphics.fillStyle(7226409, 1);
+            this.worldGraphics.fillRect(ev.x - 24, this.voyage.waterY - 6, 48, 8);
+            this.worldGraphics.fillStyle(12087106, 0.9);
+            this.worldGraphics.fillRect(ev.x - 24, this.voyage.waterY - 8, 48, 2);
+          }
+        }
+        for (const d of this.voyage.docks) {
+          if (d.kind === "salvage_platform" || d.kind === "emergency_lee") {
+            this.worldGraphics.fillStyle(7030060, 1);
+            this.worldGraphics.fillRect(d.x - 30, this.voyage.waterY - 12, 195, 14);
+            this.worldGraphics.fillStyle(4664346, 1);
+            this.worldGraphics.fillRect(d.x - 20, this.voyage.waterY, 8, 95);
+            this.worldGraphics.fillRect(d.x + 145, this.voyage.waterY, 8, 95);
+          }
+          if (d.kind === "dive_trench" && d.switchId && !this.flippedSwitches.has(d.switchId)) {
+            const sx = d.x + 320;
+            const sy = d.diveDepthY ?? 320;
+            this.worldGraphics.fillStyle(3820898, 1);
+            this.worldGraphics.fillRect(sx - 14, sy - 20, 28, 32);
+            this.worldGraphics.lineStyle(2, 16769160, 0.95);
+            this.worldGraphics.strokeCircle(sx, sy - 6, 9);
+          }
         }
       }
-      this.deps.ui.showInteractPrompt(prompt);
-      if (input.interactJust && action) action();
-      if (this.arrived || !this.scene.isActive()) return;
-      if (this.boatX >= 1235) {
-        this.arrive();
-        return;
-      }
-      const cam = this.cameras.main;
-      const targetCamX = import_phaser3.default.Math.Clamp(this.boatX + 95 - 320, 0, 1400 - 640);
-      cam.scrollX = import_phaser3.default.Math.Linear(cam.scrollX, targetCamX, dt * 4.5);
-      this.skyTile.tilePositionX = cam.scrollX * 0.22;
       this.waterGraphics.clear();
-      const dest = REGIONS[this.targetRegion];
       drawEnhancedWater(
         this.waterGraphics,
         cam.scrollX - 16,
         cam.scrollX + 656,
-        238,
+        this.voyage.waterY,
         360,
-        dest.waterColor,
-        dest.crestColor,
-        this.timeAcc * 2.5,
-        3,
-        16770232
+        this.voyage.waterColor,
+        this.voyage.crestColor,
+        this.timeAcc * (this.voyage.stormIntensity > 0.5 ? 3.5 : 2.3),
+        this.voyage.baseWaveAmp,
+        this.voyage.crestColor
       );
       this.fxGraphics.clear();
+      if (!this.isCalmFastMode) {
+        for (const wc of this.waveCrests) {
+          this.fxGraphics.fillStyle(1789552, 0.78);
+          this.fxGraphics.fillTriangle(
+            wc.x - 26,
+            this.voyage.waterY + 4,
+            wc.x,
+            this.voyage.waterY - wc.height,
+            wc.x + 22,
+            this.voyage.waterY + 4
+          );
+          this.fxGraphics.lineStyle(2, 16770216, 0.9);
+          this.fxGraphics.strokeTriangle(
+            wc.x - 26,
+            this.voyage.waterY + 4,
+            wc.x,
+            this.voyage.waterY - wc.height,
+            wc.x + 22,
+            this.voyage.waterY + 4
+          );
+        }
+      }
       for (let i = this.droplets.length - 1; i >= 0; i--) {
         const d = this.droplets[i];
         d.x += d.vx * dt;
         d.y += d.vy * dt;
         d.life -= dt * 1.5;
-        if (d.life <= 0) {
-          this.droplets.splice(i, 1);
-        } else {
+        if (d.life <= 0) this.droplets.splice(i, 1);
+        else {
           this.fxGraphics.fillStyle(d.color, Math.max(0, d.life));
           this.fxGraphics.fillRect(d.x, d.y, d.size, d.size);
         }
       }
       this.lightGraphics.clear();
+      if (this.voyage.stormIntensity > 0.25 && !this.isCalmFastMode) {
+        this.lightGraphics.lineStyle(1, 11063014, 0.35 * this.voyage.stormIntensity);
+        for (const r of this.rainDrops) {
+          r.y += r.speed * dt;
+          r.x -= r.speed * 0.25 * dt;
+          if (r.y > 360) {
+            r.y = -10;
+            r.x = Math.random() * 680;
+          }
+          if (r.x < -10) r.x = 670;
+          this.lightGraphics.beginPath();
+          this.lightGraphics.moveTo(r.x, r.y);
+          this.lightGraphics.lineTo(r.x - 3, r.y + r.len);
+          this.lightGraphics.strokePath();
+        }
+      }
       const lx = this.boatX + 36 - cam.scrollX;
       const ly = this.boatY - 14;
       this.lightGraphics.fillStyle(16760427, 0.2);
       this.lightGraphics.fillCircle(lx, ly, 28 + (save.lanternLevel - 1) * 10);
-      this.deps.ui.updateHudMeters(dt, 1, false, 1, false);
+      this.deps.ui.updateHudMeters(
+        dt,
+        this.breath,
+        this.subMode === "dive",
+        1,
+        false,
+        this.hull / 100
+      );
     }
     arrive() {
       if (this.arrived) return;
       this.arrived = true;
+      const save = this.deps.getSave();
+      if (!save.completedVoyages.includes(this.targetRegion)) {
+        save.completedVoyages.push(this.targetRegion);
+        this.deps.onSaveProgress(save);
+      }
+      this.deps.voice.stop();
+      this.deps.audio.setStormIntensity(0);
+      this.deps.audio.setSubmerged(false);
+      this.deps.ui.setLetterbox(false);
       this.deps.ui.showInteractPrompt(null);
       this.deps.audio.playSfx("rope", 0.05, 0.75);
       this.deps.onArriveRegion(this.targetRegion);
@@ -6722,6 +9256,9 @@
     }
     let currentSave = structuredClone(DEFAULT_SAVE);
     const audio = new AudioManager(currentSave.settings);
+    const voice = new VoiceManager(currentSave.settings, {
+      onMusicDuck: (ducked) => audio.setDialogueDucking(ducked)
+    });
     const vetravatiScene = new VetravatiScene();
     const regionScene = new RegionScene();
     const oceanVoyageScene = new OceanVoyageScene();
@@ -6731,6 +9268,8 @@
     let pendingPreviewRegion = null;
     const travelToRegion = (regionId) => {
       audio.unlock();
+      voice.stop();
+      audio.setStormIntensity(0);
       currentSave.currentRegion = regionId;
       if (!currentSave.unlockedRegions.includes(regionId)) {
         currentSave.unlockedRegions.push(regionId);
@@ -6750,6 +9289,7 @@
     };
     const sailToRegion = (regionId) => {
       audio.unlock();
+      voice.stop();
       activeSceneKey = "OceanVoyageScene";
       ui.showTitleScreen(false);
       ui.showInteractPrompt(null);
@@ -6784,6 +9324,7 @@
         vetravatiScene.configure({
           audio,
           ui,
+          voice,
           save: currentSave,
           onSaveProgress: (updated) => {
             currentSave = { ...currentSave, ...updated };
@@ -6826,6 +9367,8 @@
         }
       },
       onToTitle: () => {
+        voice.stop();
+        audio.setStormIntensity(0);
         if (game.scene.isActive("RegionScene")) game.scene.stop("RegionScene");
         if (game.scene.isActive("OceanVoyageScene")) game.scene.stop("OceanVoyageScene");
         if (!game.scene.isActive("VetravatiScene")) game.scene.start("VetravatiScene");
@@ -6843,6 +9386,7 @@
         audio.unlock();
         currentSave.settings.muted = !currentSave.settings.muted;
         audio.updateSettings(currentSave.settings);
+        voice.updateSettings(currentSave.settings);
         vetravatiScene.updateSettings(currentSave.settings);
         regionScene.updateSettings(currentSave.settings);
         ui.syncSettingsInputs(currentSave.settings);
@@ -6851,13 +9395,19 @@
       onSettingsChange: (nextSettings) => {
         currentSave.settings = { ...nextSettings, keybindings: { ...nextSettings.keybindings } };
         audio.updateSettings(currentSave.settings);
+        voice.updateSettings(currentSave.settings);
         vetravatiScene.updateSettings(currentSave.settings);
         regionScene.updateSettings(currentSave.settings);
         persistSaveData(currentSave);
       },
       onDialogueAdvance: () => {
         if (activeSceneKey === "RegionScene") regionScene.advanceDialogue();
+        else if (activeSceneKey === "OceanVoyageScene") oceanVoyageScene.advanceDialogue();
         else vetravatiScene.advanceDialogue();
+      },
+      onVoiceReplay: () => {
+        audio.unlock();
+        voice.replayCurrent();
       },
       onRevealSail: () => {
         currentSave.chapter1Completed = true;
@@ -6881,6 +9431,9 @@
         else if (recipe.apply === "lantern") currentSave.lanternLevel += 1;
         else if (recipe.apply === "air" && !currentSave.equipment.includes("air_vessel")) {
           currentSave.equipment.push("air_vessel");
+        } else if (recipe.apply === "tethered_spear" || recipe.apply === "reinforced_harpoon" || recipe.apply === "resonant_spearhead") {
+          if (!currentSave.equipment.includes(recipe.apply)) currentSave.equipment.push(recipe.apply);
+          currentSave.activeWeapon = getBestWeaponTier(currentSave.equipment);
         }
         audio.playSfx("chime", 0, 0.8);
         ui.showToast(`Crafted ${recipe.name}!`, 2.6);
@@ -6906,6 +9459,7 @@
           vetravatiScene.configure({
             audio,
             ui,
+            voice,
             save: currentSave,
             onSaveProgress: (updated) => {
               currentSave = { ...currentSave, ...updated };
@@ -6921,6 +9475,7 @@
           const { save, hasExisting, recoveredFromBackup } = await loadSaveSlot(slotId);
           currentSave = save;
           audio.updateSettings(save.settings);
+          voice.updateSettings(save.settings);
           vetravatiScene.updateSettings(save.settings);
           regionScene.updateSettings(save.settings);
           ui.syncSettingsInputs(save.settings);
@@ -6953,6 +9508,7 @@
     vetravatiScene.configure({
       audio,
       ui,
+      voice,
       save: currentSave,
       onSaveProgress: (updated) => {
         currentSave = { ...currentSave, ...updated };
@@ -6974,6 +9530,7 @@
     regionScene.configure({
       audio,
       ui,
+      voice,
       getSave: () => currentSave,
       onSaveProgress: (updated) => {
         currentSave = updated;
@@ -6994,6 +9551,7 @@
     oceanVoyageScene.configure({
       audio,
       ui,
+      voice,
       getSave: () => currentSave,
       onSaveProgress: (updated) => {
         currentSave = updated;
@@ -7078,6 +9636,7 @@
     loadSaveData().then(({ save, hasExisting, recoveredFromBackup }) => {
       currentSave = save;
       audio.updateSettings(save.settings);
+      voice.updateSettings(save.settings);
       vetravatiScene.updateSettings(save.settings);
       regionScene.updateSettings(save.settings);
       ui.syncSettingsInputs(save.settings);

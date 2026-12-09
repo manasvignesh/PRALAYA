@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { AudioManager } from './audio';
 import { UIController } from './ui';
+import { VoiceManager } from './voiceSystem';
 import {
   DEFAULT_SAVE,
   deleteSaveSlot,
@@ -12,7 +13,7 @@ import {
   setActiveSlotId,
   setTouchGamepadMode,
 } from './platform';
-import { canAffordCost, createDefaultSave, hasProgressInSave } from './gameRules';
+import { canAffordCost, createDefaultSave, getBestWeaponTier, hasProgressInSave } from './gameRules';
 import { VetravatiScene } from './scenes/VetravatiScene';
 import { RegionScene } from './scenes/RegionScene';
 import { OceanVoyageScene } from './scenes/OceanVoyageScene';
@@ -26,6 +27,9 @@ async function boot(): Promise<void> {
 
   let currentSave: SaveData = structuredClone(DEFAULT_SAVE);
   const audio = new AudioManager(currentSave.settings);
+  const voice = new VoiceManager(currentSave.settings, {
+    onMusicDuck: (ducked) => audio.setDialogueDucking(ducked),
+  });
   const vetravatiScene = new VetravatiScene();
   const regionScene = new RegionScene();
   const oceanVoyageScene = new OceanVoyageScene();
@@ -36,6 +40,8 @@ async function boot(): Promise<void> {
 
   const travelToRegion = (regionId: Exclude<RegionId, 'vetravati_opening'>) => {
     audio.unlock();
+    voice.stop();
+    audio.setStormIntensity(0);
     currentSave.currentRegion = regionId;
     if (!currentSave.unlockedRegions.includes(regionId)) {
       currentSave.unlockedRegions.push(regionId);
@@ -56,6 +62,7 @@ async function boot(): Promise<void> {
 
   const sailToRegion = (regionId: Exclude<RegionId, 'vetravati_opening'>) => {
     audio.unlock();
+    voice.stop();
     activeSceneKey = 'OceanVoyageScene';
     ui.showTitleScreen(false);
     ui.showInteractPrompt(null);
@@ -92,6 +99,7 @@ async function boot(): Promise<void> {
       vetravatiScene.configure({
         audio,
         ui,
+        voice,
         save: currentSave,
         onSaveProgress: (updated) => {
           currentSave = { ...currentSave, ...updated };
@@ -134,6 +142,8 @@ async function boot(): Promise<void> {
       }
     },
     onToTitle: () => {
+      voice.stop();
+      audio.setStormIntensity(0);
       if (game.scene.isActive('RegionScene')) game.scene.stop('RegionScene');
       if (game.scene.isActive('OceanVoyageScene')) game.scene.stop('OceanVoyageScene');
       if (!game.scene.isActive('VetravatiScene')) game.scene.start('VetravatiScene');
@@ -151,6 +161,7 @@ async function boot(): Promise<void> {
       audio.unlock();
       currentSave.settings.muted = !currentSave.settings.muted;
       audio.updateSettings(currentSave.settings);
+      voice.updateSettings(currentSave.settings);
       vetravatiScene.updateSettings(currentSave.settings);
       regionScene.updateSettings(currentSave.settings);
       ui.syncSettingsInputs(currentSave.settings);
@@ -159,13 +170,19 @@ async function boot(): Promise<void> {
     onSettingsChange: (nextSettings: AccessibilitySettings) => {
       currentSave.settings = { ...nextSettings, keybindings: { ...nextSettings.keybindings } };
       audio.updateSettings(currentSave.settings);
+      voice.updateSettings(currentSave.settings);
       vetravatiScene.updateSettings(currentSave.settings);
       regionScene.updateSettings(currentSave.settings);
       persistSaveData(currentSave);
     },
     onDialogueAdvance: () => {
       if (activeSceneKey === 'RegionScene') regionScene.advanceDialogue();
+      else if (activeSceneKey === 'OceanVoyageScene') oceanVoyageScene.advanceDialogue();
       else vetravatiScene.advanceDialogue();
+    },
+    onVoiceReplay: () => {
+      audio.unlock();
+      voice.replayCurrent();
     },
     onRevealSail: () => {
       currentSave.chapter1Completed = true;
@@ -190,6 +207,13 @@ async function boot(): Promise<void> {
       else if (recipe.apply === 'lantern') currentSave.lanternLevel += 1;
       else if (recipe.apply === 'air' && !currentSave.equipment.includes('air_vessel')) {
         currentSave.equipment.push('air_vessel');
+      } else if (
+        recipe.apply === 'tethered_spear' ||
+        recipe.apply === 'reinforced_harpoon' ||
+        recipe.apply === 'resonant_spearhead'
+      ) {
+        if (!currentSave.equipment.includes(recipe.apply)) currentSave.equipment.push(recipe.apply);
+        currentSave.activeWeapon = getBestWeaponTier(currentSave.equipment);
       }
       audio.playSfx('chime', 0, 0.8);
       ui.showToast(`Crafted ${recipe.name}!`, 2.6);
@@ -215,6 +239,7 @@ async function boot(): Promise<void> {
         vetravatiScene.configure({
           audio,
           ui,
+          voice,
           save: currentSave,
           onSaveProgress: (updated) => {
             currentSave = { ...currentSave, ...updated };
@@ -230,6 +255,7 @@ async function boot(): Promise<void> {
         const { save, hasExisting, recoveredFromBackup } = await loadSaveSlot(slotId);
         currentSave = save;
         audio.updateSettings(save.settings);
+        voice.updateSettings(save.settings);
         vetravatiScene.updateSettings(save.settings);
         regionScene.updateSettings(save.settings);
         ui.syncSettingsInputs(save.settings);
@@ -263,6 +289,7 @@ async function boot(): Promise<void> {
   vetravatiScene.configure({
     audio,
     ui,
+    voice,
     save: currentSave,
     onSaveProgress: (updated) => {
       currentSave = { ...currentSave, ...updated };
@@ -285,6 +312,7 @@ async function boot(): Promise<void> {
   regionScene.configure({
     audio,
     ui,
+    voice,
     getSave: () => currentSave,
     onSaveProgress: (updated) => {
       currentSave = updated;
@@ -306,6 +334,7 @@ async function boot(): Promise<void> {
   oceanVoyageScene.configure({
     audio,
     ui,
+    voice,
     getSave: () => currentSave,
     onSaveProgress: (updated) => {
       currentSave = updated;
@@ -395,6 +424,7 @@ async function boot(): Promise<void> {
   loadSaveData().then(({ save, hasExisting, recoveredFromBackup }) => {
     currentSave = save;
     audio.updateSettings(save.settings);
+    voice.updateSettings(save.settings);
     vetravatiScene.updateSettings(save.settings);
     regionScene.updateSettings(save.settings);
     ui.syncSettingsInputs(save.settings);

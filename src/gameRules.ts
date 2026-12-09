@@ -4,11 +4,13 @@ import type {
   CraftingMaterials,
   Difficulty,
   EndingType,
+  EquipmentId,
   KeyBindings,
   RealityState,
   RegionId,
   SaveData,
   TidePhase,
+  WeaponTier,
 } from './types';
 
 export const DEFAULT_KEYBINDINGS: KeyBindings = {
@@ -54,6 +56,8 @@ export const ACTION_LABELS: Record<ActionKeyId, string> = {
 export const DEFAULT_SETTINGS: AccessibilitySettings = {
   musicVolume: 0.7,
   sfxVolume: 0.8,
+  voiceVolume: 0.85,
+  voiceLanguage: 'en',
   muted: false,
   reducedShake: false,
   reducedFlash: false,
@@ -69,7 +73,7 @@ export const DEFAULT_SETTINGS: AccessibilitySettings = {
 
 export function createDefaultSave(slotId: 1 | 2 | 3 = 1): SaveData {
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     slotId,
     savedAt: '',
     playTimeSeconds: 0,
@@ -88,6 +92,11 @@ export function createDefaultSave(slotId: 1 | 2 | 3 = 1): SaveData {
     materials: { timber: 3, fibre: 3, metal: 1, resin: 1 },
     boatLevel: 1,
     lanternLevel: 1,
+    activeWeapon: 'boatwright',
+    completedVoyages: [],
+    collectedVoyageRewards: [],
+    seenNarrativeEvents: [],
+    voyageRescues: [],
     journalIds: ['fact_vetravati_deluge', 'q_disappearing_stars'],
     sideQuests: {
       potter_instrument: 'not_started',
@@ -254,6 +263,38 @@ export function hasProgressInSave(save: SaveData): boolean {
   );
 }
 
+export function getBestWeaponTier(equipment: EquipmentId[]): WeaponTier {
+  if (equipment.includes('resonant_spearhead')) return 'resonant';
+  if (equipment.includes('reinforced_harpoon')) return 'harpoon';
+  if (equipment.includes('tethered_spear')) return 'tethered';
+  return 'boatwright';
+}
+
+export function pointToSegmentDistance(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 0.0001) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+export function evaluateParryWindow(guardHeldSeconds: number, simplifiedTiming: boolean): 'parry' | 'block' {
+  const window = simplifiedTiming ? 0.34 : 0.2;
+  return guardHeldSeconds <= window ? 'parry' : 'block';
+}
+
+export function clampHullCondition(hull: number, delta: number): number {
+  return Math.max(0, Math.min(100, Math.round(hull + delta)));
+}
+
 export function hydrateSaveData(raw: unknown, slotId: 1 | 2 | 3 = 1): SaveData {
   const base = createDefaultSave(slotId);
   if (!raw || typeof raw !== 'object') return base;
@@ -269,10 +310,13 @@ export function hydrateSaveData(raw: unknown, slotId: 1 | 2 | 3 = 1): SaveData {
     }
   }
 
+  const equipment =
+    Array.isArray(r.equipment) && r.equipment.length > 0 ? r.equipment : [...base.equipment];
+
   return {
     ...base,
     ...r,
-    schemaVersion: 3,
+    schemaVersion: 4,
     slotId: r.slotId === 2 || r.slotId === 3 ? r.slotId : slotId,
     savedAt: typeof r.savedAt === 'string' ? r.savedAt : '',
     playTimeSeconds: Number.isFinite(r.playTimeSeconds) ? Math.max(0, r.playTimeSeconds as number) : 0,
@@ -286,7 +330,18 @@ export function hydrateSaveData(raw: unknown, slotId: 1 | 2 | 3 = 1): SaveData {
       Array.isArray(r.rescuedSurvivors) && r.rescuedSurvivors.length > 0
         ? r.rescuedSurvivors
         : [...base.rescuedSurvivors],
-    equipment: Array.isArray(r.equipment) && r.equipment.length > 0 ? r.equipment : [...base.equipment],
+    equipment,
+    activeWeapon:
+      r.activeWeapon === 'tethered' ||
+      r.activeWeapon === 'harpoon' ||
+      r.activeWeapon === 'resonant' ||
+      r.activeWeapon === 'boatwright'
+        ? r.activeWeapon
+        : getBestWeaponTier(equipment),
+    completedVoyages: Array.isArray(r.completedVoyages) ? r.completedVoyages : [],
+    collectedVoyageRewards: Array.isArray(r.collectedVoyageRewards) ? r.collectedVoyageRewards : [],
+    seenNarrativeEvents: Array.isArray(r.seenNarrativeEvents) ? r.seenNarrativeEvents : [],
+    voyageRescues: Array.isArray(r.voyageRescues) ? r.voyageRescues : [],
     journalIds: Array.isArray(r.journalIds) && r.journalIds.length > 0 ? r.journalIds : [...base.journalIds],
     navMarksFound: Array.isArray(r.navMarksFound) ? r.navMarksFound : [],
     sideQuests:
@@ -308,6 +363,8 @@ export function hydrateSaveData(raw: unknown, slotId: 1 | 2 | 3 = 1): SaveData {
       ...s,
       musicVolume: Number.isFinite(s.musicVolume) ? Math.max(0, Math.min(1, s.musicVolume as number)) : DEFAULT_SETTINGS.musicVolume,
       sfxVolume: Number.isFinite(s.sfxVolume) ? Math.max(0, Math.min(1, s.sfxVolume as number)) : DEFAULT_SETTINGS.sfxVolume,
+      voiceVolume: Number.isFinite(s.voiceVolume) ? Math.max(0, Math.min(1, s.voiceVolume as number)) : DEFAULT_SETTINGS.voiceVolume,
+      voiceLanguage: s.voiceLanguage === 'hi' || s.voiceLanguage === 'te' ? s.voiceLanguage : 'en',
       difficulty: s.difficulty === 'story' || s.difficulty === 'challenge' ? s.difficulty : 'adventure',
       subtitleSize: s.subtitleSize === 'small' || s.subtitleSize === 'large' ? s.subtitleSize : 'normal',
       keybindings: mergedKeys,

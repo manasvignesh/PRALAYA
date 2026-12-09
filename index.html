@@ -511,6 +511,35 @@
     .journey-pips.hidden-ui { display: none !important; }
     .j-pip { width: 7px; height: 7px; border-radius: 50%; border: 1px solid rgba(216, 155, 92, 0.65); background: transparent; }
     .j-pip.unlocked { background: rgba(127, 216, 223, 0.5); border-color: #7fd8df; }
+
+    .letterbox-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      height: 0;
+      z-index: 12;
+      background: #07060a;
+      pointer-events: none;
+      transition: height 0.55s ease;
+    }
+    #letterbox-top { top: 0; }
+    #letterbox-bottom { bottom: 0; }
+    .letterbox-bar.active { height: 28px; }
+
+    #ambient-caption {
+      width: min(560px, 90vw);
+      background: rgba(16, 14, 18, 0.84);
+      border-left: 2px solid var(--copper);
+      padding: 6px 12px;
+      color: var(--cream);
+      font-size: 13px;
+      line-height: 1.35;
+      pointer-events: none;
+      text-shadow: 0 1px 2px #000;
+      transition: opacity 0.35s ease;
+    }
+    #ambient-caption.hidden { display: none; }
+    .amb-speaker { font-family: 'Silkscreen', monospace; font-size: 8.5px; color: var(--copper); text-transform: uppercase; letter-spacing: 0.08em; margin-right: 6px; }
     .j-pip.done { background: #ffd27a; border-color: #fff2cf; }
 
     /* Journal, Hints & Craft Sections */
@@ -593,6 +622,8 @@
 </head>
 <body>
   <div id="game-root"></div>
+  <div id="letterbox-top" class="letterbox-bar"></div>
+  <div id="letterbox-bottom" class="letterbox-bar"></div>
 
   <!-- Minimal Fading Gameplay HUD -->
   <div id="ui-layer" class="hidden-ui">
@@ -644,11 +675,15 @@
         </div>
       </div>
       <div id="interact-prompt" class="hidden">[E] Interact</div>
+      <div id="ambient-caption" class="hidden"><span class="amb-speaker" id="amb-speaker"></span><span id="amb-text"></span></div>
       <div id="action-strip" class="action-strip hidden">L-CLICK / J: SPEAR • R-CLICK / L: DODGE • F: FLARE • Q: RESONANCE • V: PREVIEW</div>
       <div id="dialogue-box" class="hidden">
         <div class="dialogue-speaker" id="dialogue-speaker">Devaki</div>
         <div class="dialogue-text" id="dialogue-text"></div>
-        <div class="dialogue-next">[SPACE / E / CLICK] Continue</div>
+        <div class="dialogue-next" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <button id="btn-voice-replay" type="button" class="keybind-btn" style="font-size:8.5px;padding:2px 7px;">Replay Voice</button>
+          <span>[SPACE / E / CLICK] Continue</span>
+        </div>
       </div>
     </div>
   </div>
@@ -701,6 +736,18 @@
         <div class="setting-row">
           <label for="opt-sfx">Sound Effects</label>
           <input id="opt-sfx" type="range" min="0" max="100" value="80">
+        </div>
+        <div class="setting-row">
+          <label for="opt-voice">Voice Volume</label>
+          <input id="opt-voice" type="range" min="0" max="100" value="85">
+        </div>
+        <div class="setting-row">
+          <label for="opt-voice-lang">Voice Language</label>
+          <select id="opt-voice-lang">
+            <option value="en" selected>English (Default)</option>
+            <option value="hi">Hindi (Pack Ready)</option>
+            <option value="te">Telugu (Pack Ready)</option>
+          </select>
         </div>
         <div class="setting-row">
           <label for="opt-shake">Reduced Screen Shake</label>
