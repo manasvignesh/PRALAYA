@@ -7,7 +7,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build-web.mjs",
     "test": "node scripts/run-tests.mjs",
     "serve": "node scripts/serve.mjs",
     "build:web": "node scripts/build-web.mjs",
