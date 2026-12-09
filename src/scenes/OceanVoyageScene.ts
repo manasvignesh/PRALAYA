@@ -8,7 +8,8 @@ import { VOYAGES, type VoyageDef, type VoyageDockStop, type VoyageDiscoveryEvent
 import { InputTracker, type PolledInput } from '../input';
 import { setTouchGamepadMode } from '../platform';
 import { clampHullCondition, getNextRealityState } from '../gameRules';
-import { drawEnhancedWater, ensurePixelArtTextures } from '../artRenderer';
+import { ensurePixelArtTextures } from '../artRenderer';
+import { drawReflectiveWater, ensureWorldTileTextures } from '../worldArt';
 import { CinematicDirector } from '../cinematics';
 
 export interface OceanVoyageDeps {
@@ -187,6 +188,7 @@ export class OceanVoyageScene extends Phaser.Scene {
     const save = this.deps.getSave();
 
     ensurePixelArtTextures(this);
+    ensureWorldTileTextures(this);
     this.inputTracker.clearTransient();
 
     this.director = new CinematicDirector({
@@ -325,6 +327,16 @@ export class OceanVoyageScene extends Phaser.Scene {
     const input = this.inputTracker.poll(save.settings);
 
     if (input.pauseJust) {
+      if (this.dialogueActive) {
+        this.dialogueQueue = [];
+        this.dialogueActive = false;
+        this.deps.ui.hideDialogue();
+        this.deps.voice.stop();
+        const cb = this.onDialogueDone;
+        this.onDialogueDone = null;
+        if (cb) cb();
+        return;
+      }
       if (this.director.isRunning() && this.director.skip()) return;
       this.setPaused(true);
       return;
@@ -566,6 +578,19 @@ export class OceanVoyageScene extends Phaser.Scene {
           }
         }
       }
+      if (!action && this.anchored) {
+        prompt = '[E] Dive Beneath the Waves to Explore';
+        action = () => {
+          this.subMode = 'dive';
+          this.activeDock = null;
+          this.px = this.boatX;
+          this.py = this.boatY + 18;
+          this.breath = 1;
+          this.deps.audio.setSubmerged(true);
+          this.deps.audio.playSfx('splash', 0.08, 0.8);
+          this.deps.ui.showToast('Exploring beneath the hull — swim back up [E] to reboard.', 2.4);
+        };
+      }
     }
 
     if (!prompt && this.hull < 65 && save.materials.timber > 0) {
@@ -652,6 +677,22 @@ export class OceanVoyageScene extends Phaser.Scene {
       action = () => {
         this.flippedSwitches.add(dock.switchId!);
         this.deps.audio.playSfx('gate', 0.06, 0.85);
+        if (dock.switchId === 'v2_root_gate') {
+          this.wandererSprite.x = dock.x + 115;
+          this.deps.audio.playSfx('rumble', 0.08, 0.75);
+          for (let i = 0; i < 16; i++) {
+            this.droplets.push({
+              x: dock.x + 95 + (Math.random() - 0.5) * 60,
+              y: this.voyage.waterY,
+              vx: (Math.random() - 0.5) * 90,
+              vy: -60 - Math.random() * 80,
+              life: 1.0,
+              color: 0xa8f2ff,
+              size: 3,
+            });
+          }
+          this.deps.ui.showToast('The Wanderer breaches behind the parted banyan roots!', 3.2);
+        }
         this.claimDockReward(dock, save);
       };
     } else if (Math.abs(this.px - this.boatX) < 52) {
@@ -669,14 +710,13 @@ export class OceanVoyageScene extends Phaser.Scene {
 
   private updateDiveMode(dt: number, input: PolledInput, save: SaveData): void {
     const dock = this.activeDock;
-    if (!dock) {
-      this.subMode = 'boat';
-      return;
-    }
-    const targetDepth = dock.diveDepthY ?? 320;
+    const anchorX = dock ? dock.x : this.boatX;
+    const minX = dock ? dock.x - 80 : this.boatX - 240;
+    const maxX = dock ? dock.x + 390 : this.boatX + 240;
+    const targetDepth = dock?.diveDepthY ?? 325;
     this.pvx = input.moveX * 92;
     this.pvy = input.moveY * 82;
-    this.px = Phaser.Math.Clamp(this.px + this.pvx * dt, dock.x - 80, dock.x + 390);
+    this.px = Phaser.Math.Clamp(this.px + this.pvx * dt, minX, maxX);
     this.py = Phaser.Math.Clamp(this.py + this.pvy * dt, this.voyage.waterY + 12, targetDepth + 20);
     this.facing = input.moveX !== 0 ? input.moveX : this.facing;
     this.ilaSprite.setPosition(Math.round(this.px), Math.round(this.py)).setFlipX(this.facing < 0);
@@ -685,11 +725,11 @@ export class OceanVoyageScene extends Phaser.Scene {
     const drain = save.settings.extendedBreath ? 0.03 : hasAirVessel ? 0.04 : 0.07;
     this.breath = Math.max(0.05, this.breath - dt * drain);
 
-    const sluiceX = dock.x + 320;
+    const sluiceX = anchorX + 320;
     let prompt: string | null = null;
     let action: (() => void) | null = null;
 
-    if (dock.switchId && !this.flippedSwitches.has(dock.switchId) && Math.hypot(this.px - sluiceX, this.py - targetDepth) < 48) {
+    if (dock && dock.switchId && !this.flippedSwitches.has(dock.switchId) && Math.hypot(this.px - sluiceX, this.py - targetDepth) < 48) {
       prompt = `[E] ${dock.switchLabel ?? 'Open Submerged Trench Sluice'}`;
       action = () => {
         this.flippedSwitches.add(dock.switchId!);
@@ -778,27 +818,30 @@ export class OceanVoyageScene extends Phaser.Scene {
 
     this.buoySprite.y = this.voyage.waterY - 4 + Math.sin(this.timeAcc * 2.1) * 3;
 
-    // World structures, obstacles, docks & mirror ghost reflections
+    // World structures, coastal architecture, docks, sunken spires & mirror ghost reflections
     this.worldGraphics.clear();
     if (!this.isCalmFastMode) {
       if (this.voyage.hasMirrorGhost) {
         const gx = this.voyage.hasMirrorGhost.x;
-        // Inverted spire phantom reflected beneath the waves without any spire in the sky above!
-        this.worldGraphics.fillStyle(0xdcd0f6, 0.26);
-        this.worldGraphics.fillRect(gx - 12, this.voyage.waterY + 12, 24, 64);
-        this.worldGraphics.fillTriangle(gx - 18, this.voyage.waterY + 76, gx, this.voyage.waterY + 108, gx + 18, this.voyage.waterY + 76);
+        // Inverted spire & dome phantom reflected beneath glassy water with NO tower above!
+        this.worldGraphics.fillStyle(0xdcd0f6, 0.28);
+        this.worldGraphics.fillRect(gx - 18, this.voyage.waterY + 10, 36, 56);
+        this.worldGraphics.fillRect(gx - 10, this.voyage.waterY + 66, 20, 22);
+        this.worldGraphics.fillTriangle(gx - 22, this.voyage.waterY + 86, gx, this.voyage.waterY + 122, gx + 22, this.voyage.waterY + 86);
+        this.worldGraphics.lineStyle(1, 0xf2eaff, 0.4);
+        this.worldGraphics.strokeRect(gx - 18, this.voyage.waterY + 10, 36, 56);
       }
 
       for (const cur of this.voyage.currents) {
         if (cur.clearedBySwitchId && this.flippedSwitches.has(cur.clearedBySwitchId)) continue;
         if (cur.states && !cur.states.includes(this.realityState)) continue;
-        this.worldGraphics.lineStyle(1.5, 0x76e0f0, 0.55);
+        this.worldGraphics.lineStyle(1.5, 0x76e0f0, 0.58);
         for (let i = 0; i < 6; i++) {
-          const sx = cur.x + ((i / 6 + (this.timeAcc * 0.35)) % 1) * cur.w;
+          const sx = cur.x + ((i / 6 + this.timeAcc * 0.35) % 1) * cur.w;
           const sy = this.voyage.waterY + 16 + (i % 3) * 14;
           this.worldGraphics.beginPath();
           this.worldGraphics.moveTo(sx, sy);
-          this.worldGraphics.lineTo(sx - 16, sy);
+          this.worldGraphics.lineTo(sx - 18, sy);
           this.worldGraphics.strokePath();
         }
       }
@@ -806,54 +849,104 @@ export class OceanVoyageScene extends Phaser.Scene {
       for (const ob of this.voyage.obstacles) {
         if (this.clearedObstacles.has(ob.id)) continue;
         if (ob.clearedBySwitchId && this.flippedSwitches.has(ob.clearedBySwitchId)) continue;
+        const topY = this.voyage.waterY + ob.yOffset;
         if (ob.states && !ob.states.includes(this.realityState)) {
-          this.worldGraphics.lineStyle(1, 0xd9b8ff, 0.25);
-          this.worldGraphics.strokeRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
+          // Delicate golden surveyor contour showing obstacle in alternate Resonance state
+          this.worldGraphics.lineStyle(1, 0xd9b8ff, 0.32);
+          this.worldGraphics.strokeRect(ob.x - ob.w * 0.5, topY, ob.w, ob.h);
           continue;
         }
-        const col =
-          ob.kind === 'banyan_root'
-            ? 0x4f3926
-            : ob.kind === 'reef_gate' || ob.kind === 'phase_spire'
-            ? 0x7a6596
-            : 0x6e472c;
-        this.worldGraphics.fillStyle(col, 0.94);
-        this.worldGraphics.fillRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
-        this.worldGraphics.lineStyle(1.5, 0xd9a870, 0.7);
-        this.worldGraphics.strokeRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
+        if (ob.kind === 'banyan_root') {
+          // Gnarled arched banyan snag plunging deep beneath ocean surface
+          this.worldGraphics.fillStyle(0x3a2618, 1);
+          this.worldGraphics.fillRect(ob.x - ob.w * 0.42, topY, Math.round(ob.w * 0.84), 360 - topY);
+          this.worldGraphics.fillStyle(0x573c27, 1);
+          this.worldGraphics.fillRect(ob.x - ob.w * 0.3, topY + 2, Math.round(ob.w * 0.5), 360 - topY - 2);
+          this.worldGraphics.fillStyle(0x3d7a36, 0.92);
+          this.worldGraphics.fillCircle(ob.x, topY + 4, ob.w * 0.44);
+          this.worldGraphics.fillStyle(0x6bb550, 0.8);
+          this.worldGraphics.fillCircle(ob.x - 4, topY + 1, ob.w * 0.28);
+        } else if (ob.kind === 'reef_gate' || ob.kind === 'phase_spire') {
+          // Carved flooded masonry sea-monolith rising from deep ocean bed
+          this.worldGraphics.fillStyle(0x283242, 0.96);
+          this.worldGraphics.fillRect(ob.x - ob.w * 0.5, topY, ob.w, 360 - topY);
+          this.worldGraphics.fillStyle(0x5d5178, 0.92);
+          this.worldGraphics.fillRect(ob.x - ob.w * 0.44, topY + 4, Math.round(ob.w * 0.88), ob.h - 4);
+          this.worldGraphics.fillStyle(0xe8c488, 0.85);
+          this.worldGraphics.fillRect(ob.x - ob.w * 0.52, topY - 2, Math.round(ob.w * 1.04), 4);
+          this.worldGraphics.lineStyle(1, 0x9cf0f8, 0.48);
+          this.worldGraphics.strokeCircle(ob.x, topY + 18, 6);
+        } else {
+          // Broken ferry hulls, drifting festival rafters, and shattered roof spars
+          this.worldGraphics.fillStyle(0x4c2d1b, 0.96);
+          this.worldGraphics.fillRect(ob.x - ob.w * 0.5, topY + 4, ob.w, ob.h - 4);
+          this.worldGraphics.fillStyle(0x7c4c2e, 1);
+          this.worldGraphics.fillRect(ob.x - ob.w * 0.45, topY + 6, ob.w * 0.9, 6);
+          // Angled broken mast spar & festival cloth remnant
+          this.worldGraphics.lineStyle(2.5, 0x6b3e22, 1);
+          this.worldGraphics.beginPath();
+          this.worldGraphics.moveTo(ob.x - 4, topY + 10);
+          this.worldGraphics.lineTo(ob.x + 12, topY - 14);
+          this.worldGraphics.strokePath();
+          this.worldGraphics.fillStyle(0xc95a34, 0.86);
+          this.worldGraphics.fillTriangle(ob.x + 12, topY - 14, ob.x + 2, topY - 2, ob.x + 14, topY - 2);
+        }
       }
 
       for (const ev of this.voyage.discoveries) {
         if (ev.kind === 'survivor_rescue') {
-          this.worldGraphics.fillStyle(0x6e4429, 1);
-          this.worldGraphics.fillRect(ev.x - 24, this.voyage.waterY - 6, 48, 8);
-          this.worldGraphics.fillStyle(0xb86f42, 0.9);
-          this.worldGraphics.fillRect(ev.x - 24, this.voyage.waterY - 8, 48, 2);
+          // Stranded timber deck raft with lantern pole & pilings
+          this.worldGraphics.fillStyle(0x52311e, 1);
+          this.worldGraphics.fillRect(ev.x - 28, this.voyage.waterY - 6, 56, 8);
+          this.worldGraphics.fillStyle(0xb86f42, 0.95);
+          this.worldGraphics.fillRect(ev.x - 28, this.voyage.waterY - 8, 56, 2);
+          this.worldGraphics.fillRect(ev.x - 20, this.voyage.waterY - 34, 3, 28);
+          this.worldGraphics.fillStyle(0xffe094, 0.95);
+          this.worldGraphics.fillCircle(ev.x - 19, this.voyage.waterY - 34, 4);
         }
       }
 
       for (const d of this.voyage.docks) {
         if (d.kind === 'salvage_platform' || d.kind === 'emergency_lee') {
+          // Weathered timber jetty anchored deep on oak pilings with harbor lantern & canopy beam
           this.worldGraphics.fillStyle(0x6b452c, 1);
-          this.worldGraphics.fillRect(d.x - 30, this.voyage.waterY - 12, 195, 14);
-          this.worldGraphics.fillStyle(0x472c1a, 1);
-          this.worldGraphics.fillRect(d.x - 20, this.voyage.waterY, 8, 95);
-          this.worldGraphics.fillRect(d.x + 145, this.voyage.waterY, 8, 95);
+          this.worldGraphics.fillRect(d.x - 32, this.voyage.waterY - 12, 200, 12);
+          this.worldGraphics.fillStyle(0xc88e58, 0.9);
+          this.worldGraphics.fillRect(d.x - 32, this.voyage.waterY - 13, 200, 2);
+          this.worldGraphics.fillStyle(0x3a2415, 1);
+          this.worldGraphics.fillRect(d.x - 22, this.voyage.waterY, 9, 130);
+          this.worldGraphics.fillRect(d.x + 64, this.voyage.waterY, 8, 130);
+          this.worldGraphics.fillRect(d.x + 148, this.voyage.waterY, 9, 130);
+          // Lantern post
+          this.worldGraphics.fillRect(d.x - 20, this.voyage.waterY - 46, 3, 34);
+          this.worldGraphics.fillStyle(0xffc966, 0.95);
+          this.worldGraphics.fillCircle(d.x - 19, this.voyage.waterY - 46, 4);
         }
         if (d.kind === 'dive_trench' && d.switchId && !this.flippedSwitches.has(d.switchId)) {
           const sx = d.x + 320;
           const sy = d.diveDepthY ?? 320;
-          this.worldGraphics.fillStyle(0x3a4d62, 1);
-          this.worldGraphics.fillRect(sx - 14, sy - 20, 28, 32);
+          this.worldGraphics.fillStyle(0x28384a, 1);
+          this.worldGraphics.fillRect(sx - 16, sy - 22, 32, 36);
+          this.worldGraphics.fillStyle(0xd8a664, 0.9);
+          this.worldGraphics.fillRect(sx - 18, sy - 24, 36, 4);
           this.worldGraphics.lineStyle(2, 0xffe088, 0.95);
-          this.worldGraphics.strokeCircle(sx, sy - 6, 9);
+          this.worldGraphics.strokeCircle(sx, sy - 4, 9);
         }
       }
     }
 
-    // Water surface
+    // Water surface with reflections & stars beneath the sea
+    const showSeaStars =
+      this.targetRegion === 'sunken_observatory' ||
+      this.targetRegion === 'abyssal_archive' ||
+      this.targetRegion === 'last_shore' ||
+      this.targetRegion === 'salt_kingdom';
+    const refTargets = [
+      { x: this.boatX - 26, w: 52, color: 0xffd284, alpha: 0.25 },
+      ...this.voyage.docks.map((d) => ({ x: d.x - 20, w: 64, color: 0xffbe66, alpha: 0.2 })),
+    ];
     this.waterGraphics.clear();
-    drawEnhancedWater(
+    drawReflectiveWater(
       this.waterGraphics,
       cam.scrollX - 16,
       cam.scrollX + 656,
@@ -863,7 +956,11 @@ export class OceanVoyageScene extends Phaser.Scene {
       this.voyage.crestColor,
       this.timeAcc * (this.voyage.stormIntensity > 0.5 ? 3.5 : 2.3),
       this.voyage.baseWaveAmp,
-      this.voyage.crestColor
+      {
+        underwaterStars: showSeaStars,
+        starIntensity: this.targetRegion === 'last_shore' ? 1 : 0.72,
+        reflectionTargets: refTargets,
+      }
     );
 
     // FX: storm wave crests, droplets, rain

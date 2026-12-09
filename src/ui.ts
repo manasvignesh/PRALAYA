@@ -203,13 +203,15 @@ export class UIController {
 
     // Subtle tactile audio feedback on interactive menu & modal buttons
     document.addEventListener('click', (ev) => {
-      const target = (ev.target as HTMLElement | null)?.closest('button:not([disabled])');
+      if (!(ev.target instanceof Element)) return;
+      const target = ev.target.closest('button:not([disabled])');
       if (target) this.handlers.onUiSound?.('click');
     });
     document.addEventListener(
       'pointerenter',
       (ev) => {
-        const target = (ev.target as HTMLElement | null)?.closest(
+        if (!(ev.target instanceof Element)) return;
+        const target = ev.target.closest(
           '.btn-primary:not([disabled]), .btn-secondary:not([disabled]), .btn-ghost:not([disabled]), .gg-studio-pill'
         );
         if (target && !window.matchMedia?.('(pointer: coarse)').matches) {
@@ -560,6 +562,9 @@ export class UIController {
   public showTitleScreen(show: boolean): void {
     this.titleScreen.classList.toggle('hidden', !show);
     this.uiLayer.classList.toggle('hidden-ui', show);
+    if (!show && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     if (show) {
       this.closeAllSubModals();
       this.hideDialogue();

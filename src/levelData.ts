@@ -115,11 +115,11 @@ export const CLIMBABLES: ClimbableDef[] = [
 ];
 
 export const WATER_ZONES: WaterZoneDef[] = [
-  { id: 'canal_1', x: 310, w: 200, bottomY: 500, baseSurfaceY: NORMAL_WATER_Y },
-  { id: 'canal_2', x: 1080, w: 230, bottomY: 500, baseSurfaceY: NORMAL_WATER_Y },
-  { id: 'canal_3', x: 1670, w: 190, bottomY: 500, baseSurfaceY: NORMAL_WATER_Y },
-  { id: 'reservoir', x: 2100, w: 676, bottomY: 452, baseSurfaceY: 356, linkedToGate: true, gateSurfaceY: 326 },
-  { id: 'harbor_sea', x: 3140, w: 1660, bottomY: 486, baseSurfaceY: NORMAL_WATER_Y },
+  { id: 'canal_1', x: 310, w: 200, bottomY: WORLD_HEIGHT, baseSurfaceY: NORMAL_WATER_Y },
+  { id: 'canal_2', x: 1080, w: 230, bottomY: WORLD_HEIGHT, baseSurfaceY: NORMAL_WATER_Y },
+  { id: 'canal_3', x: 1670, w: 190, bottomY: WORLD_HEIGHT, baseSurfaceY: NORMAL_WATER_Y },
+  { id: 'reservoir', x: 2100, w: 676, bottomY: 452, baseSurfaceY: 356, linkedToGate: true, gateSurfaceY: 432 },
+  { id: 'harbor_sea', x: 3140, w: 1660, bottomY: WORLD_HEIGHT, baseSurfaceY: NORMAL_WATER_Y },
 ];
 
 export const NPCS: NpcDef[] = [
@@ -212,7 +212,7 @@ export const NPCS: NpcDef[] = [
 ];
 
 export const CLOTH_BANNERS: ClothBannerDef[] = [
-  { x1: 60, y1: 196, x2: 260, y2: 208, color: 0xd96b38 },
+  { x1: 34, y1: 204, x2: 178, y2: 204, color: 0xd96b38 },
   { x1: 540, y1: 212, x2: 745, y2: 184, color: 0xe39b42 },
   { x1: 760, y1: 180, x2: 960, y2: 202, color: 0xc84b31 },
   { x1: 1380, y1: 196, x2: 1610, y2: 204, color: 0xe39b42 },
@@ -221,8 +221,11 @@ export const CLOTH_BANNERS: ClothBannerDef[] = [
 ];
 
 export const INTERACTABLES = {
+  surveyDesk: { x: 128, y: 276 },
   ropeBollard: { x: 1630, y: 284 },
   waterGate: { x: 2515, y: 276 },
+  sunkenRelief: { x: 2350, y: 452 },
   celestialDial: { x: 2995, y: 274 },
+  harborLock: { x: 3325, y: 232 },
   ferryDock: { x: 3760, y: NORMAL_WATER_Y },
 };
