@@ -16,6 +16,8 @@ PRALAYA is an offline single-player 2D cinematic pixel-art exploration and envir
 npm run typecheck   # Strict TypeScript check against vendor/phaser.d.ts
 npm run build       # Bundles src/main.ts -> dist/bundle.js via esbuild
 npm test            # Runs automated Node unit tests (tests/rules.test.mjs)
+npm run pack:win    # Builds release/PRALAYA-Setup-1.0.0.exe (Windows NSIS installer via Electron)
+npm run pack:apk    # Builds release/PRALAYA-v1.0.0.apk (Signed Android APK via Gradle)
 ```
 
 ## Controls (Default — Fully Remappable in Settings)
