@@ -11,6 +11,7 @@ import type {
   VoiceLanguage,
 } from './types';
 import { WEAPON_SPECS } from './weapons';
+import { lookupVoiceFileByText } from './voiceScript';
 import {
   ACTION_LABELS,
   DEFAULT_KEYBINDINGS,
@@ -598,7 +599,7 @@ export class UIController {
   public showDialogue(line: DialogueLine): void {
     this.dialogueSpeaker.textContent = line.emotion ? `${line.speaker}  ·  ${line.emotion}` : line.speaker;
     this.dialogueText.textContent = line.text;
-    const hasVoice = Boolean(line.id || line.voiceAsset);
+    const hasVoice = Boolean(line.id || line.voiceAsset || lookupVoiceFileByText(line.text));
     this.btnVoiceReplay.classList.toggle('hidden-ui', !hasVoice);
     this.dialogueBox.classList.remove('hidden');
     this.ambientCaption.classList.add('hidden');

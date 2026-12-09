@@ -1,5 +1,5 @@
 import type { AccessibilitySettings, DialogueLine, VoiceLanguage } from './types';
-import { BUNDLED_VOICE_FILES } from './voiceScript';
+import { BUNDLED_VOICE_FILES, lookupVoiceFileByText } from './voiceScript';
 
 export interface VoiceHooks {
   onMusicDuck?: (ducked: boolean) => void;
@@ -45,7 +45,19 @@ export class VoiceManager {
   }
 
   public getAssetUrl(line: DialogueLine, lang: VoiceLanguage = this.settings.voiceLanguage || 'en'): string | null {
-    const file = line.voiceAsset || (line.id ? `${line.id}.mp3` : null);
+    let file = line.voiceAsset || null;
+    if (!file && line.id) {
+      const idCandidate = `${line.id}.mp3`;
+      if (BUNDLED_VOICE_FILES.has(`${lang}/${idCandidate}`) || BUNDLED_VOICE_FILES.has(`en/${idCandidate}`)) {
+        file = idCandidate;
+      }
+    }
+    if (!file) {
+      file = lookupVoiceFileByText(line.text);
+    }
+    if (!file && line.id) {
+      file = `${line.id}.mp3`;
+    }
     if (!file) return null;
     if (file.startsWith('assets/') || file.startsWith('/')) return file;
     return `assets/voice/${lang}/${file}`;

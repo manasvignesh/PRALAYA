@@ -1186,7 +1186,9 @@ export class RegionScene extends Phaser.Scene {
           ],
         });
       } else if (trig.ambientText) {
-        this.deps.ui.showAmbientCaption(trig.ambientSpeaker ?? 'Ila', trig.ambientText, 4.8);
+        const speaker = trig.ambientSpeaker ?? 'Ila';
+        this.deps.ui.showAmbientCaption(speaker, trig.ambientText, 4.8);
+        this.deps.voice?.playLine({ id: trig.id, speaker, text: trig.ambientText });
       }
     }
   }

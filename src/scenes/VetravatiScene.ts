@@ -859,7 +859,9 @@ export class VetravatiScene extends Phaser.Scene {
       save.seenNarrativeEvents.push(trig.id);
       this.deps.onSaveProgress(save);
       if (trig.ambientText) {
-        this.deps.ui.showAmbientCaption(trig.ambientSpeaker ?? 'Ila', trig.ambientText, 4.8);
+        const speaker = trig.ambientSpeaker ?? 'Ila';
+        this.deps.ui.showAmbientCaption(speaker, trig.ambientText, 4.8);
+        this.deps.voice?.playLine({ id: trig.id, speaker, text: trig.ambientText });
       }
     }
   }
