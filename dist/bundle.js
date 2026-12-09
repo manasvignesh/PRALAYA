@@ -8,7 +8,11 @@
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
   var __commonJS = (cb, mod) => function __require() {
-    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    try {
+      return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    } catch (e) {
+      throw mod = 0, e;
+    }
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
@@ -28,9 +32,9 @@
   ));
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-  // ../../../AppData/Local/Temp/pralaya-build-2r6V0u/phaser-global-shim.cjs
+  // ../../../AppData/Local/Temp/pralaya-build-h44Nxh/phaser-global-shim.cjs
   var require_phaser_global_shim = __commonJS({
-    "../../../AppData/Local/Temp/pralaya-build-2r6V0u/phaser-global-shim.cjs"(exports, module) {
+    "../../../AppData/Local/Temp/pralaya-build-h44Nxh/phaser-global-shim.cjs"(exports, module) {
       module.exports = globalThis.Phaser;
     }
   });
@@ -548,7 +552,7 @@
   }
   var StudioSplashController = class {
     constructor(rootId = "studio-splash", hooks = {}) {
-      this.hooks = hooks;
+      __publicField(this, "hooks", hooks);
       __publicField(this, "root");
       __publicField(this, "finished", false);
       __publicField(this, "bridging", false);
@@ -673,7 +677,7 @@
   }
   var TouchControlsController = class {
     constructor(rootId = "touch-controls", target) {
-      this.target = target;
+      __publicField(this, "target", target);
       __publicField(this, "root");
       __publicField(this, "dpadZone");
       __publicField(this, "activePointers", /* @__PURE__ */ new Map());
@@ -2956,7 +2960,7 @@
   // src/ui.ts
   var UIController = class {
     constructor(initialSettings, handlers) {
-      this.handlers = handlers;
+      __publicField(this, "handlers", handlers);
       __publicField(this, "titleScreen", document.getElementById("title-screen"));
       __publicField(this, "uiLayer", document.getElementById("ui-layer"));
       __publicField(this, "hudLeft", document.getElementById("hud-left"));
@@ -3890,7 +3894,7 @@
   // src/voiceSystem.ts
   var VoiceManager = class {
     constructor(settings, hooks = {}) {
-      this.hooks = hooks;
+      __publicField(this, "hooks", hooks);
       __publicField(this, "activeAudio", null);
       __publicField(this, "activeLineId", null);
       __publicField(this, "lastLine", null);
@@ -6560,7 +6564,7 @@
   // src/cinematics.ts
   var CinematicDirector = class {
     constructor(hooks = {}) {
-      this.hooks = hooks;
+      __publicField(this, "hooks", hooks);
       __publicField(this, "activeSeq", null);
       __publicField(this, "beatIndex", 0);
       __publicField(this, "beatTimer", 0);
