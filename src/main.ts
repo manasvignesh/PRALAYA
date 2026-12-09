@@ -180,6 +180,10 @@ async function boot(): Promise<void> {
       else if (activeSceneKey === 'OceanVoyageScene') oceanVoyageScene.advanceDialogue();
       else vetravatiScene.advanceDialogue();
     },
+    onVoiceReplay: () => {
+      audio.unlock();
+      voice.replayCurrent();
+    },
     onRevealSail: () => {
       currentSave.chapter1Completed = true;
       travelToRegion('refuge');

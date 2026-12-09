@@ -271,10 +271,10 @@ test('VoiceManager handles ducking, language URLs, non-repeat lines, and safe fa
       ducked = d;
     },
   });
-  assert.ok(Object.keys(VOICE_SCRIPT).length >= 20);
+  assert.ok(Object.keys(VOICE_SCRIPT).length >= 26);
   const line = { id: 'vo_op_devaki_welcome', speaker: 'Devaki', text: 'Test', allowRepeat: false };
-  assert.equal(vm.getAssetUrl(line, 'en'), 'assets/voice/en/vo_op_devaki_welcome.wav');
-  assert.equal(vm.getAssetUrl(line, 'te'), 'assets/voice/te/vo_op_devaki_welcome.wav');
+  assert.equal(vm.getAssetUrl(line, 'en'), 'assets/voice/en/vo_op_devaki_welcome.mp3');
+  assert.equal(vm.getAssetUrl(line, 'te'), 'assets/voice/te/vo_op_devaki_welcome.mp3');
   vm.playLine(line);
   assert.equal(ducked, true);
   assert.equal(vm.hasPlayed('vo_op_devaki_welcome'), true);

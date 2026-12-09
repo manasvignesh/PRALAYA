@@ -231,11 +231,41 @@ export const VOICE_SCRIPT: Record<string, VoiceLineScriptEntry> = {
 };
 
 /**
- * Registry of spoken studio audio files present in assets/voice/<lang>/.
- * Left empty until final voiceover recordings are added so missing .wav files
- * never emit browser 404 network errors while preserving subtitle-only fallback.
+ * Registry of pre-generated character voiceover audio files bundled locally under assets/voice/<lang>/.
+ * Keys use "<lang>/<filename>" so English plays locally offline while unrecorded Hindi/Telugu packs
+ * fall back cleanly to synchronized subtitles without 404 requests.
  */
-export const BUNDLED_VOICE_FILES = new Set<string>();
+export const BUNDLED_VOICE_FILES = new Set<string>([
+  'en/vo_op_devaki_welcome.mp3',
+  'en/vo_op_ila_reply.mp3',
+  'en/vo_op_devaki_tease.mp3',
+  'en/vo_op_dream_child.mp3',
+  'en/vo_op_kashi_morning.mp3',
+  'en/vo_op_reservoir_reverse.mp3',
+  'en/vo_op_dial_stars.mp3',
+  'en/vo_op_deluge_farewell.mp3',
+  'en/vo_op_ila_protest.mp3',
+  'en/vo_op_devaki_last.mp3',
+  'en/vo_voy1_ila_aftermath.mp3',
+  'en/vo_voy1_wanderer_sight.mp3',
+  'en/vo_voy2_ketu_roots.mp3',
+  'en/vo_voy3_ketu_storm.mp3',
+  'en/vo_voy4_ila_mirror.mp3',
+  'en/vo_voy5_ila_deep.mp3',
+  'en/vo_voy6_ketu_horizon.mp3',
+  'en/vo_dc_instrument.mp3',
+  'en/vo_cs_vana_memory.mp3',
+  'en/vo_obs_sentinel.mp3',
+  'en/vo_sk_keeper_intro.mp3',
+  'en/vo_sk_devaki_reunion.mp3',
+  'en/vo_ab_truth.mp3',
+  'en/vo_ls_markandeya.mp3',
+  'en/vo_ls_keeper_final.mp3',
+  'en/vo_ls_ila_answer.mp3',
+  'en/vo_ref_ketu_first.mp3',
+  'en/vo_ref_ila_first.mp3',
+  'en/vo_ref_ketu_mid.mp3',
+]);
 
 /** Helper building a DialogueLine backed by a voice script ID cleanly. */
 export function voicedLine(
@@ -249,7 +279,7 @@ export function voicedLine(
     text: entry.text,
     emotion: entry.emotion,
     cinematicCue: entry.cue,
-    voiceAsset: `${entry.id}.wav`,
+    voiceAsset: `${entry.id}.mp3`,
     ...overrides,
   };
 }

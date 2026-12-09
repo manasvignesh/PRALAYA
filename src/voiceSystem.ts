@@ -14,6 +14,7 @@ export interface VoiceHooks {
 export class VoiceManager {
   private activeAudio: HTMLAudioElement | null = null;
   private activeLineId: string | null = null;
+  private lastLine: DialogueLine | null = null;
   private playedOnceIds = new Set<string>();
   private missingAssetCache = new Set<string>();
   private settings: AccessibilitySettings;
@@ -44,7 +45,7 @@ export class VoiceManager {
   }
 
   public getAssetUrl(line: DialogueLine, lang: VoiceLanguage = this.settings.voiceLanguage || 'en'): string | null {
-    const file = line.voiceAsset || (line.id ? `${line.id}.wav` : null);
+    const file = line.voiceAsset || (line.id ? `${line.id}.mp3` : null);
     if (!file) return null;
     if (file.startsWith('assets/') || file.startsWith('/')) return file;
     return `assets/voice/${lang}/${file}`;
@@ -56,18 +57,26 @@ export class VoiceManager {
     return Math.max(0, Math.min(1, v));
   }
 
+  public replayCurrent(): boolean {
+    if (!this.lastLine) return false;
+    return this.playLine({ ...this.lastLine, allowRepeat: true });
+  }
+
   public playLine(line: DialogueLine): boolean {
     this.stop();
     if (line.id && line.allowRepeat === false && this.playedOnceIds.has(line.id)) {
       return false;
     }
+    this.lastLine = line;
     if (line.id) {
       this.playedOnceIds.add(line.id);
     }
 
-    const url = this.getAssetUrl(line);
+    const lang = this.settings.voiceLanguage || 'en';
+    const url = this.getAssetUrl(line, lang);
     const baseName = url ? url.split('/').pop() ?? '' : '';
-    const hasLocalAsset = Boolean(url && BUNDLED_VOICE_FILES.has(baseName));
+    const registryKey = `${lang}/${baseName}`;
+    const hasLocalAsset = Boolean(url && BUNDLED_VOICE_FILES.has(registryKey));
     if (!url || !hasLocalAsset || this.missingAssetCache.has(url) || typeof Audio === 'undefined') {
       // Subtitle-only fallback: signal gentle music ducking cleanly without firing missing-asset 404 fetches
       this.activeLineId = line.id ?? null;

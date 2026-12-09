@@ -39,5 +39,5 @@ Executed via `node --test`: **13/13 passed, 0 failed**:
 
 ## 4. Known Scope & Production Notes
 
-- **Character Voice Audio:** Playback system, 26-line master casting script (`VOICE_CASTING_SCRIPT.md`), and language pack hooks (`en`/`hi`/`te`) are implemented; studio human voiceover `.wav` recordings under `assets/voice/<lang>/` are not yet recorded and gracefully run in subtitle-only mode with music ducking.
+- **Character Voice Audio:** 29 local English dialogue tracks (`assets/voice/en/*.mp3`, ~3.12 MB) are generated via open-weight **Kokoro-82M v1.0** (`Apache-2.0`) + `ffmpeg` mastering as pre-studio offline voice tracks, registered in `BUNDLED_VOICE_FILES`; final studio human voice actor recordings (`en`) and Hindi/Telugu packs (`hi`/`te`, falling back cleanly to subtitles) remain exhibition milestones.
 - **Cultural Review & Human Playtest:** Credits and narrative distinguish the fictional world of Ananta Desha from the *Bhagavata Purana* (Canto 12, Chapter 9); formal cultural scholar review and multi-hour human playtesting across hardware controllers remain exhibition/release milestones.

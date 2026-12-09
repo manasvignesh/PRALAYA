@@ -29,7 +29,7 @@ All character sprites, creature sprites, props, and parallax region backgrounds 
 Original music tracks and synthesized sound effects stored locally:
 - Music: `vetravati_morning.mp3`, `pralaya_deluge.mp3`, `ocean_voyage.mp3`, `sanctuary_leaf.mp3` (paired with adaptive WebAudio tanpura drone, storm wind/swell layers, submerged attenuation, and dialogue ducking in `src/audio.ts`).
 - SFX: `sfx_step.wav`, `sfx_jump.wav`, `sfx_land.wav`, `sfx_splash.wav`, `sfx_bubble.wav`, `sfx_rope.wav`, `sfx_gate.wav`, `sfx_chime.wav`, `sfx_rumble.wav`, `sfx_resonance.wav`, `sfx_spear.wav`, `sfx_flare.wav`, `sfx_hurt.wav`, plus layered weapon/parry audio synthesis in `src/audio.ts`.
-- Character Voice Acting (`assets/voice/<lang>/`): Playback architecture (`src/voiceSystem.ts`) and 26-line master casting script (`src/voiceScript.ts`, documented in `VOICE_CASTING_SCRIPT.md`) are implemented for `en` (default), `hi`, and `te`; final human studio `.wav` recordings remain an outstanding production asset and safely fall back to synchronized subtitles.
+- Character Voice Acting (`assets/voice/<lang>/`): 29 pre-generated English `.mp3` dialogue tracks (`assets/voice/en/*.mp3`, ~3.12 MB) synthesized locally via open-weight **Kokoro-82M v1.0** (`Apache-2.0` license) and mastered offline via `ffmpeg` as pre-studio voice tracks, wired into `VoiceManager` (`src/voiceSystem.ts`) with `Replay Voice`, separate volume slider, music ducking, and subtitle-only fallback for Hindi (`hi`) and Telugu (`te`). See `VOICE_CASTING_SCRIPT.md` for full script & casting notes.
 
 ## Cultural Review Note
 

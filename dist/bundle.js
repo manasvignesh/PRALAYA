@@ -28,9 +28,9 @@
   ));
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-  // ../../../AppData/Local/Temp/pralaya-build-Qum7S6/phaser-global-shim.cjs
+  // ../../../AppData/Local/Temp/pralaya-build-yiKzoP/phaser-global-shim.cjs
   var require_phaser_global_shim = __commonJS({
-    "../../../AppData/Local/Temp/pralaya-build-Qum7S6/phaser-global-shim.cjs"(exports, module) {
+    "../../../AppData/Local/Temp/pralaya-build-yiKzoP/phaser-global-shim.cjs"(exports, module) {
       module.exports = globalThis.Phaser;
     }
   });
@@ -1016,7 +1016,37 @@
       durationHintSec: 7.4
     }
   };
-  var BUNDLED_VOICE_FILES = /* @__PURE__ */ new Set();
+  var BUNDLED_VOICE_FILES = /* @__PURE__ */ new Set([
+    "en/vo_op_devaki_welcome.mp3",
+    "en/vo_op_ila_reply.mp3",
+    "en/vo_op_devaki_tease.mp3",
+    "en/vo_op_dream_child.mp3",
+    "en/vo_op_kashi_morning.mp3",
+    "en/vo_op_reservoir_reverse.mp3",
+    "en/vo_op_dial_stars.mp3",
+    "en/vo_op_deluge_farewell.mp3",
+    "en/vo_op_ila_protest.mp3",
+    "en/vo_op_devaki_last.mp3",
+    "en/vo_voy1_ila_aftermath.mp3",
+    "en/vo_voy1_wanderer_sight.mp3",
+    "en/vo_voy2_ketu_roots.mp3",
+    "en/vo_voy3_ketu_storm.mp3",
+    "en/vo_voy4_ila_mirror.mp3",
+    "en/vo_voy5_ila_deep.mp3",
+    "en/vo_voy6_ketu_horizon.mp3",
+    "en/vo_dc_instrument.mp3",
+    "en/vo_cs_vana_memory.mp3",
+    "en/vo_obs_sentinel.mp3",
+    "en/vo_sk_keeper_intro.mp3",
+    "en/vo_sk_devaki_reunion.mp3",
+    "en/vo_ab_truth.mp3",
+    "en/vo_ls_markandeya.mp3",
+    "en/vo_ls_keeper_final.mp3",
+    "en/vo_ls_ila_answer.mp3",
+    "en/vo_ref_ketu_first.mp3",
+    "en/vo_ref_ila_first.mp3",
+    "en/vo_ref_ketu_mid.mp3"
+  ]);
   function voicedLine(id, overrides) {
     const entry = VOICE_SCRIPT[id];
     return {
@@ -1025,7 +1055,7 @@
       text: entry.text,
       emotion: entry.emotion,
       cinematicCue: entry.cue,
-      voiceAsset: `${entry.id}.wav`,
+      voiceAsset: `${entry.id}.mp3`,
       ...overrides
     };
   }
@@ -2212,6 +2242,7 @@
       __publicField(this, "nhDesc", document.getElementById("nh-desc"));
       __publicField(this, "btnNhSail", document.getElementById("btn-nh-sail"));
       __publicField(this, "btnNhStay", document.getElementById("btn-nh-stay"));
+      __publicField(this, "btnVoiceReplay", document.getElementById("btn-voice-replay"));
       __publicField(this, "letterboxTop", document.getElementById("letterbox-top"));
       __publicField(this, "letterboxBottom", document.getElementById("letterbox-bottom"));
       __publicField(this, "ambientCaption", document.getElementById("ambient-caption"));
@@ -2336,6 +2367,10 @@
         this.handlers.onToTitle();
       });
       this.dialogueBox.addEventListener("click", () => this.handlers.onDialogueAdvance());
+      this.btnVoiceReplay.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.handlers.onVoiceReplay?.();
+      });
       this.btnRevealSail.addEventListener("click", () => {
         this.hideTitleReveal(true);
         this.handlers.onRevealSail();
@@ -2650,6 +2685,8 @@
     showDialogue(line) {
       this.dialogueSpeaker.textContent = line.emotion ? `${line.speaker}  \xB7  ${line.emotion}` : line.speaker;
       this.dialogueText.textContent = line.text;
+      const hasVoice = Boolean(line.id || line.voiceAsset);
+      this.btnVoiceReplay.classList.toggle("hidden-ui", !hasVoice);
       this.dialogueBox.classList.remove("hidden");
       this.ambientCaption.classList.add("hidden");
       this.showInteractPrompt(null);
@@ -3048,6 +3085,7 @@
       this.hooks = hooks;
       __publicField(this, "activeAudio", null);
       __publicField(this, "activeLineId", null);
+      __publicField(this, "lastLine", null);
       __publicField(this, "playedOnceIds", /* @__PURE__ */ new Set());
       __publicField(this, "missingAssetCache", /* @__PURE__ */ new Set());
       __publicField(this, "settings");
@@ -3071,7 +3109,7 @@
       return this.playedOnceIds.has(id);
     }
     getAssetUrl(line, lang = this.settings.voiceLanguage || "en") {
-      const file = line.voiceAsset || (line.id ? `${line.id}.wav` : null);
+      const file = line.voiceAsset || (line.id ? `${line.id}.mp3` : null);
       if (!file) return null;
       if (file.startsWith("assets/") || file.startsWith("/")) return file;
       return `assets/voice/${lang}/${file}`;
@@ -3081,17 +3119,24 @@
       const v = Number.isFinite(this.settings.voiceVolume) ? this.settings.voiceVolume : 0.85;
       return Math.max(0, Math.min(1, v));
     }
+    replayCurrent() {
+      if (!this.lastLine) return false;
+      return this.playLine({ ...this.lastLine, allowRepeat: true });
+    }
     playLine(line) {
       this.stop();
       if (line.id && line.allowRepeat === false && this.playedOnceIds.has(line.id)) {
         return false;
       }
+      this.lastLine = line;
       if (line.id) {
         this.playedOnceIds.add(line.id);
       }
-      const url = this.getAssetUrl(line);
+      const lang = this.settings.voiceLanguage || "en";
+      const url = this.getAssetUrl(line, lang);
       const baseName = url ? url.split("/").pop() ?? "" : "";
-      const hasLocalAsset = Boolean(url && BUNDLED_VOICE_FILES.has(baseName));
+      const registryKey = `${lang}/${baseName}`;
+      const hasLocalAsset = Boolean(url && BUNDLED_VOICE_FILES.has(registryKey));
       if (!url || !hasLocalAsset || this.missingAssetCache.has(url) || typeof Audio === "undefined") {
         this.activeLineId = line.id ?? null;
         this.hooks.onMusicDuck?.(true);
@@ -9161,6 +9206,10 @@
         if (activeSceneKey === "RegionScene") regionScene.advanceDialogue();
         else if (activeSceneKey === "OceanVoyageScene") oceanVoyageScene.advanceDialogue();
         else vetravatiScene.advanceDialogue();
+      },
+      onVoiceReplay: () => {
+        audio.unlock();
+        voice.replayCurrent();
       },
       onRevealSail: () => {
         currentSave.chapter1Completed = true;

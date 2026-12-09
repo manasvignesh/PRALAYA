@@ -42,6 +42,7 @@ export interface UIHandlers {
   onToggleMute: () => void;
   onSettingsChange: (settings: AccessibilitySettings) => void;
   onDialogueAdvance: () => void;
+  onVoiceReplay?: () => void;
   onRevealSail: () => void;
   onTravelRegion: (regionId: Exclude<RegionId, 'vetravati_opening'>) => void;
   onCraftRecipe: (recipe: CraftRecipe) => void;
@@ -69,6 +70,7 @@ export class UIController {
   private nhDesc = document.getElementById('nh-desc')!;
   private btnNhSail = document.getElementById('btn-nh-sail')!;
   private btnNhStay = document.getElementById('btn-nh-stay')!;
+  private btnVoiceReplay = document.getElementById('btn-voice-replay')!;
   private letterboxTop = document.getElementById('letterbox-top')!;
   private letterboxBottom = document.getElementById('letterbox-bottom')!;
   private ambientCaption = document.getElementById('ambient-caption')!;
@@ -201,6 +203,10 @@ export class UIController {
       this.handlers.onToTitle();
     });
     this.dialogueBox.addEventListener('click', () => this.handlers.onDialogueAdvance());
+    this.btnVoiceReplay.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.handlers.onVoiceReplay?.();
+    });
 
     this.btnRevealSail.addEventListener('click', () => {
       this.hideTitleReveal(true);
@@ -592,6 +598,8 @@ export class UIController {
   public showDialogue(line: DialogueLine): void {
     this.dialogueSpeaker.textContent = line.emotion ? `${line.speaker}  ·  ${line.emotion}` : line.speaker;
     this.dialogueText.textContent = line.text;
+    const hasVoice = Boolean(line.id || line.voiceAsset);
+    this.btnVoiceReplay.classList.toggle('hidden-ui', !hasVoice);
     this.dialogueBox.classList.remove('hidden');
     this.ambientCaption.classList.add('hidden');
     this.showInteractPrompt(null);
