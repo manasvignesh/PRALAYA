@@ -30,3 +30,33 @@ try {
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
+
+// Always populate lean Cloudflare static asset directory (deploy-web/) cleanly alongside dist/bundle.js
+const outDir = path.join(root, 'deploy-web');
+fs.rmSync(outDir, { recursive: true, force: true });
+fs.mkdirSync(outDir, { recursive: true });
+fs.copyFileSync(path.join(root, 'index.html'), path.join(outDir, 'index.html'));
+if (fs.existsSync(path.join(root, 'manifest.webmanifest'))) {
+  fs.copyFileSync(path.join(root, 'manifest.webmanifest'), path.join(outDir, 'manifest.webmanifest'));
+}
+fs.mkdirSync(path.join(outDir, 'dist'), { recursive: true });
+fs.copyFileSync(path.join(root, 'dist', 'bundle.js'), path.join(outDir, 'dist', 'bundle.js'));
+fs.mkdirSync(path.join(outDir, 'vendor'), { recursive: true });
+fs.copyFileSync(path.join(root, 'vendor', 'phaser.min.js'), path.join(outDir, 'vendor', 'phaser.min.js'));
+fs.cpSync(path.join(root, 'assets'), path.join(outDir, 'assets'), { recursive: true });
+
+const headersContent = `/index.html
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
+  Cache-Control: no-cache
+
+/dist/*
+  Cache-Control: public, max-age=3600
+
+/assets/*
+  Cache-Control: public, max-age=604800
+`;
+fs.writeFileSync(path.join(outDir, '_headers'), headersContent, 'utf8');
+console.log('Updated Cloudflare static directory deploy-web/ cleanly.');
