@@ -32,7 +32,12 @@ import {
 } from './.compiled/weapons.mjs';
 import { isAttackBlockedByArmor, stepCreatureBehavior } from './.compiled/encounters.mjs';
 import { VoiceManager } from './.compiled/voiceSystem.mjs';
-import { VOICE_SCRIPT } from './.compiled/voiceScript.mjs';
+import {
+  BUNDLED_VOICE_FILES,
+  TEXT_VOICE_FILE,
+  VOICE_SCRIPT,
+  lookupVoiceFileByText,
+} from './.compiled/voiceScript.mjs';
 import { CinematicDirector } from './.compiled/cinematics.mjs';
 
 test('Tide cycle progresses deterministically through all four phases', () => {
@@ -272,8 +277,18 @@ test('VoiceManager handles ducking, language URLs, non-repeat lines, and safe fa
     },
   });
   assert.ok(Object.keys(VOICE_SCRIPT).length >= 26);
+  assert.equal(BUNDLED_VOICE_FILES.size, 100);
+  assert.equal(Object.keys(TEXT_VOICE_FILE).length, 100);
+  assert.equal(
+    lookupVoiceFileByText('Let us chart a course east to The Canopy Sea!'),
+    'vo_regionsdata_drowned_capital_dc_survey_node_1.mp3'
+  );
   const line = { id: 'vo_op_devaki_welcome', speaker: 'Devaki', text: 'Test', allowRepeat: false };
   assert.equal(vm.getAssetUrl(line, 'en'), 'assets/voice/en/vo_op_devaki_welcome.mp3');
+  assert.equal(
+    vm.getAssetUrl({ id: 'unregistered_walk_beat', speaker: 'Ila', text: 'Let us chart a course east to The Canopy Sea!' }, 'en'),
+    'assets/voice/en/vo_regionsdata_drowned_capital_dc_survey_node_1.mp3'
+  );
   assert.equal(vm.getAssetUrl(line, 'te'), 'assets/voice/te/vo_op_devaki_welcome.mp3');
   vm.playLine(line);
   assert.equal(ducked, true);
