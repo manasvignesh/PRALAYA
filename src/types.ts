@@ -35,9 +35,16 @@ export type EquipmentId =
   | 'reinforced_rope'
   | 'lantern'
   | 'short_spear'
+  | 'tethered_spear'
+  | 'reinforced_harpoon'
+  | 'resonant_spearhead'
   | 'current_vane'
   | 'air_vessel'
   | 'relay_buoy';
+
+export type WeaponTier = 'boatwright' | 'tethered' | 'harpoon' | 'resonant';
+
+export type VoiceLanguage = 'en' | 'hi' | 'te';
 
 export type EndingType = 'carry_the_stories' | 'hold_the_shore' | null;
 
@@ -72,6 +79,8 @@ export interface CraftingMaterials {
 export interface AccessibilitySettings {
   musicVolume: number; // 0..1
   sfxVolume: number; // 0..1
+  voiceVolume: number; // 0..1
+  voiceLanguage: VoiceLanguage;
   muted: boolean;
   reducedShake: boolean;
   reducedFlash: boolean;
@@ -107,6 +116,11 @@ export interface SaveData {
   materials: CraftingMaterials;
   boatLevel: number;
   lanternLevel: number;
+  activeWeapon: WeaponTier;
+  completedVoyages: string[];
+  collectedVoyageRewards: string[];
+  seenNarrativeEvents: string[];
+  voyageRescues: string[];
   journalIds: string[];
   sideQuests: Record<string, QuestStatus>;
   navMarksFound: string[];
@@ -120,8 +134,13 @@ export interface SaveData {
 }
 
 export interface DialogueLine {
+  id?: string;
   speaker: string;
   text: string;
+  voiceAsset?: string;
+  emotion?: string;
+  allowRepeat?: boolean;
+  cinematicCue?: string;
 }
 
 export interface JournalEntry {
