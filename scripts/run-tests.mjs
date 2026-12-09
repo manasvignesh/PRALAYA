@@ -18,6 +18,7 @@ for (const mod of [
   'voiceSystem',
   'voiceScript',
   'cinematics',
+  'branding',
 ]) {
   execFileSync(
     npxCmd,
