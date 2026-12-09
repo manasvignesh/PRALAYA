@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { AudioManager } from './audio';
 import { StudioSplashController } from './branding';
+import { TouchControlsController } from './touchControls';
 import { UIController } from './ui';
 import { VoiceManager } from './voiceSystem';
 import {
@@ -14,7 +15,7 @@ import {
   setActiveSlotId,
   setTouchGamepadMode,
 } from './platform';
-import { canAffordCost, createDefaultSave, getBestWeaponTier, hasProgressInSave } from './gameRules';
+import { canAffordCost, createDefaultSave, DEFAULT_KEYBINDINGS, getBestWeaponTier, hasProgressInSave } from './gameRules';
 import { VetravatiScene } from './scenes/VetravatiScene';
 import { RegionScene } from './scenes/RegionScene';
 import { OceanVoyageScene } from './scenes/OceanVoyageScene';
@@ -501,6 +502,46 @@ async function boot(): Promise<void> {
   };
   window.addEventListener('pointerdown', unlockOnce);
   window.addEventListener('keydown', unlockOnce);
+
+  // Offline Virtual Touch Controls (Android APK & mobile touchscreens)
+  const touchControls = new TouchControlsController('touch-controls', {
+    isGameplayVisible: () => {
+      const splash = document.getElementById('studio-splash');
+      const title = document.getElementById('title-screen');
+      const uiLayer = document.getElementById('ui-layer');
+      const dialogue = document.getElementById('dialogue-box');
+      if (!uiLayer || uiLayer.classList.contains('hidden-ui')) return false;
+      if (splash && !splash.classList.contains('hidden-ui')) return false;
+      if (title && !title.classList.contains('hidden')) return false;
+      if (dialogue && !dialogue.classList.contains('hidden')) return false;
+      if (ui.isSubModalOpen()) return false;
+      const pauseModal = document.getElementById('pause-modal');
+      if (pauseModal && !pauseModal.classList.contains('hidden')) return false;
+      const titleReveal = document.getElementById('title-reveal');
+      if (titleReveal && !titleReveal.classList.contains('hidden')) return false;
+      return true;
+    },
+    getBindingCode: (action) => currentSave.settings.keybindings?.[action] || DEFAULT_KEYBINDINGS[action],
+  });
+  const obs = new MutationObserver(() => touchControls.syncVisibility());
+  for (const id of [
+    'studio-splash',
+    'title-screen',
+    'ui-layer',
+    'dialogue-box',
+    'pause-modal',
+    'saves-modal',
+    'chart-modal',
+    'journal-modal',
+    'craft-modal',
+    'credits-modal',
+    'ending-modal',
+    'title-reveal',
+  ]) {
+    const el = document.getElementById(id);
+    if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
+  }
+  touchControls.syncVisibility();
 }
 
 boot();

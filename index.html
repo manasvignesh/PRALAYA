@@ -1189,6 +1189,73 @@
       .hud-icon-btn { min-height: 36px; padding: 7px 11px; font-size: 9.5px; }
       .keybind-btn { min-height: 34px; padding: 6px 10px; }
       .modal-scroll { -webkit-overflow-scrolling: touch; }
+      .action-strip { display: none !important; }
+    }
+
+    /* Built-in Offline Touch Controls (Android APK & Mobile Web) */
+    #touch-controls {
+      position: fixed;
+      inset: 0;
+      z-index: 22;
+      pointer-events: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: calc(14px + var(--safe-bottom)) calc(18px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(18px + var(--safe-left));
+    }
+    .tc-cluster {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .tc-dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 48px);
+      grid-template-rows: repeat(2, 46px);
+      gap: 6px;
+      pointer-events: none;
+    }
+    .tc-actions {
+      display: grid;
+      grid-template-columns: repeat(3, 52px);
+      grid-template-rows: repeat(2, 48px);
+      gap: 8px;
+      pointer-events: none;
+    }
+    .tc-btn {
+      pointer-events: auto;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      border-radius: 10px;
+      border: 1px solid rgba(216, 155, 92, 0.56);
+      background: rgba(18, 13, 12, 0.62);
+      color: var(--cream);
+      font-family: 'Silkscreen', monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+      transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease;
+    }
+    .tc-btn.tc-primary {
+      background: rgba(146, 62, 34, 0.72);
+      border-color: rgba(239, 194, 132, 0.78);
+    }
+    .tc-btn.tc-res {
+      border-color: rgba(79, 168, 168, 0.78);
+      color: #a6f2f5;
+    }
+    .tc-btn.tc-active {
+      transform: scale(0.92);
+      background: rgba(216, 155, 92, 0.48);
+      border-color: #ffe2ab;
     }
   </style>
 </head>
@@ -1261,6 +1328,30 @@
   </div>
 
   <div id="toast-banner"></div>
+
+  <!-- Built-in Offline Touch Controls Overlay (Shown on Mobile / Android APK during gameplay) -->
+  <div id="touch-controls" class="hidden-ui" aria-label="Touch Controls">
+    <div class="tc-cluster">
+      <div class="tc-dpad">
+        <div></div>
+        <button class="tc-btn" type="button" data-action="up" aria-label="Up">▲</button>
+        <div></div>
+        <button class="tc-btn" type="button" data-action="left" aria-label="Left">◀</button>
+        <button class="tc-btn" type="button" data-action="down" aria-label="Down">▼</button>
+        <button class="tc-btn" type="button" data-action="right" aria-label="Right">▶</button>
+      </div>
+    </div>
+    <div class="tc-cluster">
+      <div class="tc-actions">
+        <button class="tc-btn tc-res" type="button" data-action="resonance" aria-label="Resonance">RES</button>
+        <button class="tc-btn" type="button" data-action="flare" aria-label="Lantern Flare">FLARE</button>
+        <button class="tc-btn" type="button" data-action="interact" aria-label="Use / Interact">USE</button>
+        <button class="tc-btn" type="button" data-action="dodge" aria-label="Dodge">DODGE</button>
+        <button class="tc-btn" type="button" data-action="spearLight" aria-label="Spear Strike">SPEAR</button>
+        <button class="tc-btn tc-primary" type="button" data-action="jump" aria-label="Jump">JUMP</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Signature Grove Games Studio Launch Splash (Transitions smoothly into Main Menu) -->
   <div id="studio-splash" class="hidden-ui" role="dialog" aria-label="Grove Games Studio Intro"></div>

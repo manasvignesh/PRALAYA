@@ -28,9 +28,9 @@
   ));
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-  // ../../../AppData/Local/Temp/pralaya-build-e4Lg3a/phaser-global-shim.cjs
+  // ../../../AppData/Local/Temp/pralaya-build-WKuQpd/phaser-global-shim.cjs
   var require_phaser_global_shim = __commonJS({
-    "../../../AppData/Local/Temp/pralaya-build-e4Lg3a/phaser-global-shim.cjs"(exports, module) {
+    "../../../AppData/Local/Temp/pralaya-build-WKuQpd/phaser-global-shim.cjs"(exports, module) {
       module.exports = globalThis.Phaser;
     }
   });
@@ -651,6 +651,114 @@
       if (this.doneTimer !== null) {
         clearTimeout(this.doneTimer);
         this.doneTimer = null;
+      }
+    }
+  };
+
+  // src/touchControls.ts
+  var TouchControlsController = class {
+    constructor(rootId = "touch-controls", target) {
+      this.target = target;
+      __publicField(this, "root");
+      __publicField(this, "activePointers", /* @__PURE__ */ new Map());
+      __publicField(this, "refCounts", /* @__PURE__ */ new Map());
+      __publicField(this, "enabled", false);
+      this.root = document.getElementById(rootId);
+      if (!this.root) return;
+      this.detectInitialMode();
+      this.bindButtonEvents();
+      window.addEventListener(
+        "touchstart",
+        () => {
+          if (!this.enabled) {
+            this.enabled = true;
+            this.syncVisibility();
+          }
+        },
+        { passive: true, once: true }
+      );
+      window.addEventListener("blur", () => this.releaseAll());
+    }
+    detectInitialMode() {
+      const isAndroidApp = /PralayaAndroid/i.test(navigator.userAgent);
+      const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+      const hasTouch = (navigator.maxTouchPoints ?? 0) > 0 && window.innerWidth <= 1180;
+      this.enabled = isAndroidApp || coarse || hasTouch;
+      this.syncVisibility();
+    }
+    syncVisibility() {
+      if (!this.root) return;
+      const show = this.enabled && this.target.isGameplayVisible();
+      this.root.classList.toggle("hidden-ui", !show);
+      if (!show) {
+        this.releaseAll();
+      }
+    }
+    bindButtonEvents() {
+      if (!this.root) return;
+      const buttons = Array.from(this.root.querySelectorAll("[data-action]"));
+      for (const btn of buttons) {
+        const action = btn.dataset.action;
+        if (!action) continue;
+        btn.addEventListener("pointerdown", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          try {
+            btn.setPointerCapture(ev.pointerId);
+          } catch {
+          }
+          const code = this.target.getBindingCode(action);
+          const prev = this.activePointers.get(ev.pointerId);
+          if (prev) this.releasePointer(ev.pointerId);
+          this.activePointers.set(ev.pointerId, { el: btn, action, code });
+          btn.classList.add("tc-active");
+          this.incrementKey(code);
+        });
+        const endFn = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.releasePointer(ev.pointerId);
+        };
+        btn.addEventListener("pointerup", endFn);
+        btn.addEventListener("pointercancel", endFn);
+        btn.addEventListener("lostpointercapture", endFn);
+      }
+    }
+    releasePointer(pointerId) {
+      const item = this.activePointers.get(pointerId);
+      if (!item) return;
+      this.activePointers.delete(pointerId);
+      let stillHeldOnEl = false;
+      for (const v of this.activePointers.values()) {
+        if (v.el === item.el) {
+          stillHeldOnEl = true;
+          break;
+        }
+      }
+      if (!stillHeldOnEl) {
+        item.el.classList.remove("tc-active");
+      }
+      this.decrementKey(item.code);
+    }
+    releaseAll() {
+      for (const pid of Array.from(this.activePointers.keys())) {
+        this.releasePointer(pid);
+      }
+    }
+    incrementKey(code) {
+      const count = this.refCounts.get(code) ?? 0;
+      this.refCounts.set(code, count + 1);
+      if (count === 0) {
+        window.dispatchEvent(new KeyboardEvent("keydown", { code, bubbles: true }));
+      }
+    }
+    decrementKey(code) {
+      const count = this.refCounts.get(code) ?? 0;
+      if (count <= 1) {
+        this.refCounts.delete(code);
+        window.dispatchEvent(new KeyboardEvent("keyup", { code, bubbles: true }));
+      } else {
+        this.refCounts.set(code, count - 1);
       }
     }
   };
@@ -10063,6 +10171,44 @@
     };
     window.addEventListener("pointerdown", unlockOnce);
     window.addEventListener("keydown", unlockOnce);
+    const touchControls = new TouchControlsController("touch-controls", {
+      isGameplayVisible: () => {
+        const splash = document.getElementById("studio-splash");
+        const title = document.getElementById("title-screen");
+        const uiLayer = document.getElementById("ui-layer");
+        const dialogue = document.getElementById("dialogue-box");
+        if (!uiLayer || uiLayer.classList.contains("hidden-ui")) return false;
+        if (splash && !splash.classList.contains("hidden-ui")) return false;
+        if (title && !title.classList.contains("hidden")) return false;
+        if (dialogue && !dialogue.classList.contains("hidden")) return false;
+        if (ui.isSubModalOpen()) return false;
+        const pauseModal = document.getElementById("pause-modal");
+        if (pauseModal && !pauseModal.classList.contains("hidden")) return false;
+        const titleReveal = document.getElementById("title-reveal");
+        if (titleReveal && !titleReveal.classList.contains("hidden")) return false;
+        return true;
+      },
+      getBindingCode: (action) => currentSave.settings.keybindings?.[action] || DEFAULT_KEYBINDINGS[action]
+    });
+    const obs = new MutationObserver(() => touchControls.syncVisibility());
+    for (const id of [
+      "studio-splash",
+      "title-screen",
+      "ui-layer",
+      "dialogue-box",
+      "pause-modal",
+      "saves-modal",
+      "chart-modal",
+      "journal-modal",
+      "craft-modal",
+      "credits-modal",
+      "ending-modal",
+      "title-reveal"
+    ]) {
+      const el = document.getElementById(id);
+      if (el) obs.observe(el, { attributes: true, attributeFilter: ["class"] });
+    }
+    touchControls.syncVisibility();
   }
   boot();
 })();
