@@ -29,7 +29,8 @@ import {
   RESONANCE_SHIFT_COST,
   validateResonanceShift,
 } from '../gameRules';
-import { drawEnhancedWater, drawPlatformArchitecture, ensurePixelArtTextures } from '../artRenderer';
+import { ensurePixelArtTextures } from '../artRenderer';
+import { drawGroundedArchitecture, drawReflectiveWater, ensureWorldTileTextures } from '../worldArt';
 import type { VoiceManager } from '../voiceSystem';
 import {
   WEAPON_SPECS,
@@ -356,6 +357,7 @@ export class RegionScene extends Phaser.Scene {
       onFadeMusic: () => this.deps.audio.fadeMusicOut(2000),
     });
     ensurePixelArtTextures(this);
+    ensureWorldTileTextures(this);
     this.ensureAnimations();
     this.buildVisualWorld(save);
     this.inputTracker.clearTransient();
@@ -460,25 +462,32 @@ export class RegionScene extends Phaser.Scene {
     this.climbGraphics = this.add.graphics().setDepth(6);
     this.nodeGraphics = this.add.graphics().setDepth(7);
 
-    // Platforms with handcrafted architectural carvings & pilings
+    // Platforms rendered with 1:1 native pixel tiles & grounded architectural substructures (zero floating blocks)
     for (const def of this.region.platforms) {
-      const rect = this.add.tileSprite(def.x, def.y, def.w, def.h, 'sandstone_tile').setOrigin(0, 0).setDepth(5);
-      rect.setTileScale(0.11, 0.11);
-      const tintMap: Record<RegionPlatform['kind'], number> = {
-        stone: this.region.paletteTint,
-        wood: 0x8d5b3a,
-        root: 0x5c7c48,
-        salt: 0xe6e0f0,
-        coral: 0x9b72cf,
-        memory: 0xe5b96e,
+      const texMap: Record<RegionPlatform['kind'], string> = {
+        stone: this.regionId === 'abyssal_archive' ? 'tile_abyss' : 'tile_stone',
+        wood: 'tile_teak',
+        root: 'tile_root',
+        salt: this.regionId === 'abyssal_archive' ? 'tile_abyss' : 'tile_salt',
+        coral: 'tile_memory',
+        memory: 'tile_memory',
       };
+      const tintMap: Record<RegionPlatform['kind'], number> = {
+        stone: this.regionId === 'abyssal_archive' ? 0xd2e4f0 : this.region.paletteTint,
+        wood: 0xf0d6bc,
+        root: 0xe6f0dc,
+        salt: 0xf4f0ff,
+        coral: 0xc298f5,
+        memory: 0xffe6b2,
+      };
+      const rect = this.add.tileSprite(def.x, def.y, def.w, def.h, texMap[def.kind]).setOrigin(0, 0).setDepth(5);
       rect.setTint(tintMap[def.kind]);
       const trim = this.add
         .rectangle(def.x, def.y, def.w, 3, def.kind === 'coral' ? 0xd0a8ff : def.kind === 'memory' ? 0xffe29c : 0xdcb486)
         .setOrigin(0, 0)
         .setDepth(6);
       const archDecor = this.add.graphics().setDepth(5.5);
-      drawPlatformArchitecture(archDecor, def, this.region.waterY);
+      drawGroundedArchitecture(archDecor, def, this.region.waterY, this.region.worldHeight);
       this.platforms.push({ def, rect, trim, archDecor });
     }
 
@@ -789,6 +798,16 @@ export class RegionScene extends Phaser.Scene {
     this.previewActive = input.previewHeld;
 
     if (input.pauseJust && !this.quietFinaleActive) {
+      if (this.dialogueActive) {
+        this.dialogueQueue = [];
+        this.dialogueActive = false;
+        this.deps.ui.hideDialogue();
+        this.deps.voice?.stop();
+        const cb = this.onDialogueDone;
+        this.onDialogueDone = null;
+        if (cb) cb();
+        return;
+      }
       if (this.director.isRunning() && this.director.skip()) return;
       if (this.deps.ui.isSubModalOpen()) {
         this.deps.ui.closeAllSubModals();
@@ -2252,11 +2271,71 @@ export class RegionScene extends Phaser.Scene {
       }
     }
 
-    // 3. Water Surface, Reflections, Caustics & Current Flow Streaks
+    // 2b. Animated Region Set-Pieces (Astrolabes, Refuge Hearth & Banyan Saplings, Last Shore Anchors)
+    if (this.regionId === 'sunken_observatory') {
+      // Rotating Celestial Astrolabe Rings turning physically with time & reality shift
+      const dir = this.realityState === 'B' ? -1 : 1;
+      for (const [ax, ay, rad] of [[960, 142, 62], [1360, 148, 72]] as const) {
+        const a1 = this.timeAcc * 0.45 * dir;
+        const a2 = -this.timeAcc * 0.72 * dir;
+        this.nodeGraphics.lineStyle(2, this.realityState === 'B' ? 0xffe29c : 0x7fd8df, 0.55);
+        this.nodeGraphics.strokeCircle(ax, ay, rad);
+        this.nodeGraphics.strokeCircle(ax, ay, rad * 0.68);
+        this.nodeGraphics.lineStyle(1.5, 0xe8b86b, 0.72);
+        this.nodeGraphics.beginPath();
+        this.nodeGraphics.moveTo(ax + Math.cos(a1) * rad, ay + Math.sin(a1) * rad);
+        this.nodeGraphics.lineTo(ax - Math.cos(a1) * rad, ay - Math.sin(a1) * rad);
+        this.nodeGraphics.moveTo(ax + Math.cos(a2) * rad * 0.68, ay + Math.sin(a2) * rad * 0.68);
+        this.nodeGraphics.lineTo(ax - Math.cos(a2) * rad * 0.68, ay - Math.sin(a2) * rad * 0.68);
+        this.nodeGraphics.strokePath();
+        this.nodeGraphics.fillStyle(0xffe6a8, 0.85);
+        this.nodeGraphics.fillCircle(ax, ay, 4);
+      }
+    } else if (this.regionId === 'refuge') {
+      // Living hearth smoke & swaying deck chimes on The Floating Refuge
+      const smokeShift = Math.sin(this.timeAcc * 2.2) * 5;
+      this.nodeGraphics.fillStyle(0xe8d4be, 0.24);
+      for (let i = 0; i < 3; i++) {
+        const sy = 258 - ((this.timeAcc * 14 + i * 11) % 34);
+        this.nodeGraphics.fillCircle(518 + smokeShift * (i * 0.4), sy, 3 + i);
+      }
+      if (save.rescuedSurvivors.includes('Vetravati Artisans')) {
+        // Turning clay vessel on Kashi's Refuge wheel
+        const potW = 6 + Math.sin(this.timeAcc * 8) * 1;
+        this.nodeGraphics.fillStyle(0xc86b3e, 1);
+        this.nodeGraphics.fillRect(Math.round(502 - potW / 2), 278, Math.round(potW), 8);
+      }
+    } else if (this.regionId === 'last_shore' && this.region.bossEncounter) {
+      // Keeper's preservation tethers connecting intact seals — visibly dissolving as seals open!
+      const intactCount = Math.max(0, this.region.bossEncounter.sealsRequired - this.sealsReleased);
+      for (let i = 0; i < intactCount; i++) {
+        const tx = 1040 + i * 240;
+        const sway = Math.sin(this.timeAcc * 3 + i) * 6;
+        this.nodeGraphics.lineStyle(1.5, 0xd8a8ff, 0.55);
+        this.nodeGraphics.beginPath();
+        this.nodeGraphics.moveTo(1220, 232);
+        this.nodeGraphics.lineTo(tx + sway, 175);
+        this.nodeGraphics.lineTo(tx, 265);
+        this.nodeGraphics.strokePath();
+      }
+    }
+
+    // 3. Water Surface, Reflections, Caustics & Underwater Stars
     this.waterGraphics.clear();
     const x1 = cam.scrollX - 16;
     const x2 = cam.scrollX + 656;
-    drawEnhancedWater(
+    const showUnderwaterStars =
+      this.regionId === 'sunken_observatory' ||
+      this.regionId === 'salt_kingdom' ||
+      this.regionId === 'abyssal_archive' ||
+      this.regionId === 'last_shore';
+    const refTargets = [
+      { x: this.boatX - 24, w: 48, color: 0xffd284, alpha: 0.24 },
+      ...this.region.npcs
+        .filter((n) => !n.requiresSurvivor || save.rescuedSurvivors.includes(n.requiresSurvivor))
+        .map((n) => ({ x: n.x - 10, w: 20, color: 0xffe4b8, alpha: 0.16 })),
+    ];
+    drawReflectiveWater(
       this.waterGraphics,
       x1,
       x2,
@@ -2266,7 +2345,11 @@ export class RegionScene extends Phaser.Scene {
       this.region.crestColor,
       this.timeAcc * 2.4,
       2.5,
-      this.region.crestColor
+      {
+        underwaterStars: showUnderwaterStars,
+        starIntensity: this.regionId === 'last_shore' ? 1 : 0.72,
+        reflectionTargets: refTargets,
+      }
     );
 
     // Current Volume directional streams

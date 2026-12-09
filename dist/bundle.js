@@ -32,9 +32,9 @@
   ));
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-  // ../../../AppData/Local/Temp/pralaya-build-h44Nxh/phaser-global-shim.cjs
+  // ../../../AppData/Local/Temp/pralaya-build-nDFQEd/phaser-global-shim.cjs
   var require_phaser_global_shim = __commonJS({
-    "../../../AppData/Local/Temp/pralaya-build-h44Nxh/phaser-global-shim.cjs"(exports, module) {
+    "../../../AppData/Local/Temp/pralaya-build-nDFQEd/phaser-global-shim.cjs"(exports, module) {
       module.exports = globalThis.Phaser;
     }
   });
@@ -1377,7 +1377,10 @@
     "en/vo_ref_ila_first.mp3",
     "en/vo_ref_ketu_mid.mp3",
     "en/vo_ref_ketu_marks_done.mp3",
-    "en/vo_ref_ketu_nila.mp3"
+    "en/vo_ref_ketu_nila.mp3",
+    "en/vo_op_survey_desk.mp3",
+    "en/vo_op_relief_0.mp3",
+    "en/vo_op_relief_1.mp3"
   ]);
   var TEXT_VOICE_FILE = {
     "Still smelling of cedar shavings, Ila? The festival weavers finished an hour ago\u2014and the northern sluice is muttering to itself again.": "vo_op_devaki_welcome.mp3",
@@ -1479,7 +1482,10 @@
     "That is half a harbour already, Ketu. Still... Devaki knew those reservoir arches better than anyone. I am not done looking for her.": "vo_ref_ila_first.mp3",
     "Listen to that: orchard songs, pottery wheel humming, and scholars arguing over star charts on timber lashed from driftwood. Who needs sunken palaces?": "vo_ref_ketu_mid.mp3",
     "All three of my brass Navigation Marks! With these bearings, Ananta Desha\u2019s sea lanes are charted anew.": "vo_ref_ketu_marks_done.mp3",
-    "Nila made it aboard safely! I owe you more than words can say, Ila.": "vo_ref_ketu_nila.mp3"
+    "Nila made it aboard safely! I owe you more than words can say, Ila.": "vo_ref_ketu_nila.mp3",
+    "Brass plumb-line, oiled cedar resin, and tide marks from thirty monsoons ago. Father always said Vetravati\u2019s canals breathe if you listen to their stone arches.": "vo_op_survey_desk.mp3",
+    "Look at this carving... It shows Vetravati\u2019s potter arches already drowned beneath a starless ocean\u2014and the mason\u2019s seal predates our founder\u2019s kingdom by a thousand years.": "vo_op_relief_0.mp3",
+    "Why is the sky growing dim outside? I need to reach the Celestial Dial on the upper eastern terrace!": "vo_op_relief_1.mp3"
   };
   function lookupVoiceFileByText(text) {
     if (!text) return null;
@@ -3092,13 +3098,15 @@
       this.btnCredits.addEventListener("click", () => this.openCredits());
       this.titleStudioBadge.addEventListener("click", () => this.handlers.onReplayIntro?.());
       document.addEventListener("click", (ev) => {
-        const target = ev.target?.closest("button:not([disabled])");
+        if (!(ev.target instanceof Element)) return;
+        const target = ev.target.closest("button:not([disabled])");
         if (target) this.handlers.onUiSound?.("click");
       });
       document.addEventListener(
         "pointerenter",
         (ev) => {
-          const target = ev.target?.closest(
+          if (!(ev.target instanceof Element)) return;
+          const target = ev.target.closest(
             ".btn-primary:not([disabled]), .btn-secondary:not([disabled]), .btn-ghost:not([disabled]), .gg-studio-pill"
           );
           if (target && !window.matchMedia?.("(pointer: coarse)").matches) {
@@ -3391,6 +3399,9 @@
     showTitleScreen(show) {
       this.titleScreen.classList.toggle("hidden", !show);
       this.uiLayer.classList.toggle("hidden-ui", show);
+      if (!show && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       if (show) {
         this.closeAllSubModals();
         this.hideDialogue();
@@ -4276,11 +4287,11 @@
     { id: "lad_obs", x: 2848, topY: 196, bottomY: 274, kind: "ladder" }
   ];
   var WATER_ZONES = [
-    { id: "canal_1", x: 310, w: 200, bottomY: 500, baseSurfaceY: NORMAL_WATER_Y },
-    { id: "canal_2", x: 1080, w: 230, bottomY: 500, baseSurfaceY: NORMAL_WATER_Y },
-    { id: "canal_3", x: 1670, w: 190, bottomY: 500, baseSurfaceY: NORMAL_WATER_Y },
-    { id: "reservoir", x: 2100, w: 676, bottomY: 452, baseSurfaceY: 356, linkedToGate: true, gateSurfaceY: 326 },
-    { id: "harbor_sea", x: 3140, w: 1660, bottomY: 486, baseSurfaceY: NORMAL_WATER_Y }
+    { id: "canal_1", x: 310, w: 200, bottomY: WORLD_HEIGHT, baseSurfaceY: NORMAL_WATER_Y },
+    { id: "canal_2", x: 1080, w: 230, bottomY: WORLD_HEIGHT, baseSurfaceY: NORMAL_WATER_Y },
+    { id: "canal_3", x: 1670, w: 190, bottomY: WORLD_HEIGHT, baseSurfaceY: NORMAL_WATER_Y },
+    { id: "reservoir", x: 2100, w: 676, bottomY: 452, baseSurfaceY: 356, linkedToGate: true, gateSurfaceY: 432 },
+    { id: "harbor_sea", x: 3140, w: 1660, bottomY: WORLD_HEIGHT, baseSurfaceY: NORMAL_WATER_Y }
   ];
   var NPCS = [
     {
@@ -4371,7 +4382,7 @@
     }
   ];
   var CLOTH_BANNERS = [
-    { x1: 60, y1: 196, x2: 260, y2: 208, color: 14248760 },
+    { x1: 34, y1: 204, x2: 178, y2: 204, color: 14248760 },
     { x1: 540, y1: 212, x2: 745, y2: 184, color: 14916418 },
     { x1: 760, y1: 180, x2: 960, y2: 202, color: 13126449 },
     { x1: 1380, y1: 196, x2: 1610, y2: 204, color: 14916418 },
@@ -4379,9 +4390,12 @@
     { x1: 2810, y1: 190, x2: 3040, y2: 204, color: 13126449 }
   ];
   var INTERACTABLES = {
+    surveyDesk: { x: 128, y: 276 },
     ropeBollard: { x: 1630, y: 284 },
     waterGate: { x: 2515, y: 276 },
+    sunkenRelief: { x: 2350, y: 452 },
     celestialDial: { x: 2995, y: 274 },
+    harborLock: { x: 3325, y: 232 },
     ferryDock: { x: 3760, y: NORMAL_WATER_Y }
   };
 
@@ -4704,69 +4718,354 @@
       ctx.fillRect(19, 24, 10, 3);
     });
   }
-  function drawPlatformArchitecture(g, p, waterY) {
-    if (p.kind === "stone" || p.kind === "collapsible") {
-      if (p.h >= 60 && p.w >= 80) {
-        const archCount = Math.max(1, Math.floor((p.w - 24) / 68));
-        const spacing = p.w / archCount;
-        for (let i = 0; i < archCount; i++) {
-          const ax = p.x + spacing * (i + 0.5);
-          const ay = p.y + 22;
-          g.fillStyle(1774870, 0.34);
-          g.fillRect(ax - 12, ay + 8, 24, Math.min(48, p.h - 32));
-          g.fillCircle(ax, ay + 8, 12);
-          g.lineStyle(1, 13082226, 0.45);
-          g.strokeCircle(ax, ay + 8, 12);
+
+  // src/worldArt.ts
+  function createTileTexture(scene, key, w, h, draw) {
+    if (scene.textures.exists(key)) return;
+    const tex = scene.textures.createCanvas(key, w, h);
+    if (!tex) return;
+    const ctx = tex.getContext();
+    ctx.imageSmoothingEnabled = false;
+    draw(ctx);
+    tex.refresh();
+  }
+  function ensureWorldTileTextures(scene) {
+    createTileTexture(scene, "tile_stone", 32, 32, (ctx) => {
+      ctx.fillStyle = "#9a6d49";
+      ctx.fillRect(0, 0, 32, 32);
+      const blocks = [
+        [0, 0, 15, 7, "#b5845c", "#cfa076", "#69442b"],
+        [16, 0, 16, 7, "#a87851", "#c7976d", "#69442b"],
+        [0, 8, 9, 7, "#a2734d", "#bf8e66", "#623f27"],
+        [10, 8, 14, 7, "#b98860", "#d4a67c", "#69442b"],
+        [25, 8, 7, 7, "#9e6f49", "#ba8a61", "#623f27"],
+        [0, 16, 17, 7, "#aa7a53", "#c8976f", "#644129"],
+        [18, 16, 14, 7, "#b4835b", "#cfa076", "#69442b"],
+        [0, 24, 11, 7, "#a6764f", "#c29169", "#5e3b24"],
+        [12, 24, 20, 7, "#b07f57", "#cb9b72", "#644129"]
+      ];
+      for (const [x, y, w, h, body, hi, mortar] of blocks) {
+        ctx.fillStyle = body;
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = hi;
+        ctx.fillRect(x, y, w, 1);
+        ctx.fillRect(x, y, 1, h);
+        ctx.fillStyle = mortar;
+        ctx.fillRect(x, y + h, w, 1);
+        if (x + w < 32) ctx.fillRect(x + w, y, 1, h + 1);
+      }
+      ctx.fillStyle = "#7e5638";
+      ctx.fillRect(5, 3, 2, 1);
+      ctx.fillRect(21, 11, 2, 1);
+      ctx.fillRect(9, 19, 1, 2);
+      ctx.fillRect(24, 27, 2, 1);
+    });
+    createTileTexture(scene, "tile_terracotta", 32, 16, (ctx) => {
+      ctx.fillStyle = "#823420";
+      ctx.fillRect(0, 0, 32, 16);
+      for (let x = 0; x < 32; x += 8) {
+        ctx.fillStyle = "#b44e32";
+        ctx.fillRect(x + 1, 0, 6, 7);
+        ctx.fillStyle = "#d46b46";
+        ctx.fillRect(x + 2, 0, 3, 5);
+        ctx.fillStyle = "#5a2013";
+        ctx.fillRect(x, 7, 8, 1);
+        ctx.fillStyle = "#a34329";
+        ctx.fillRect((x + 4) % 32, 8, 6, 7);
+        ctx.fillStyle = "#c95c3a";
+        ctx.fillRect((x + 5) % 32, 8, 3, 5);
+        ctx.fillStyle = "#541e12";
+        ctx.fillRect(0, 15, 32, 1);
+      }
+    });
+    createTileTexture(scene, "tile_teak", 32, 16, (ctx) => {
+      ctx.fillStyle = "#5c3721";
+      ctx.fillRect(0, 0, 32, 16);
+      for (let y = 0; y < 16; y += 5) {
+        ctx.fillStyle = y % 10 === 0 ? "#784a2d" : "#6c4127";
+        ctx.fillRect(0, y, 32, 4);
+        ctx.fillStyle = "#8f5b3a";
+        ctx.fillRect(2, y, 12, 1);
+        ctx.fillRect(18, y + 1, 10, 1);
+        ctx.fillStyle = "#3a2012";
+        ctx.fillRect(0, y + 4, 32, 1);
+        ctx.fillStyle = "#d4aa74";
+        ctx.fillRect((y * 3 + 3) % 28, y + 1, 1, 1);
+        ctx.fillRect((y * 3 + 17) % 28, y + 2, 1, 1);
+      }
+    });
+    createTileTexture(scene, "tile_root", 32, 32, (ctx) => {
+      ctx.fillStyle = "#3e2d21";
+      ctx.fillRect(0, 0, 32, 32);
+      for (let y = 0; y < 32; y += 4) {
+        ctx.fillStyle = "#563f2e";
+        ctx.fillRect(0, y, 32, 2);
+        ctx.fillStyle = "#6c523c";
+        ctx.fillRect(y * 5 % 20, y, 12, 1);
+      }
+      ctx.fillStyle = "#396b34";
+      ctx.fillRect(3, 2, 9, 2);
+      ctx.fillRect(18, 10, 10, 2);
+      ctx.fillRect(6, 22, 8, 2);
+      ctx.fillStyle = "#5da44e";
+      ctx.fillRect(5, 2, 4, 1);
+      ctx.fillRect(21, 10, 5, 1);
+    });
+    createTileTexture(scene, "tile_salt", 32, 32, (ctx) => {
+      ctx.fillStyle = "#d8d2e5";
+      ctx.fillRect(0, 0, 32, 32);
+      for (let y = 0; y < 32; y += 8) {
+        const off = y / 8 % 2 === 0 ? 0 : 8;
+        ctx.fillStyle = "#ebe6f5";
+        ctx.fillRect(0, y, 32, 7);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, y, 32, 1);
+        ctx.fillStyle = "#b4abc7";
+        ctx.fillRect(0, y + 7, 32, 1);
+        ctx.fillRect((off + 15) % 32, y, 1, 8);
+        ctx.fillRect((off + 31) % 32, y, 1, 8);
+      }
+    });
+    createTileTexture(scene, "tile_abyss", 32, 32, (ctx) => {
+      ctx.fillStyle = "#141d2b";
+      ctx.fillRect(0, 0, 32, 32);
+      for (let y = 0; y < 32; y += 8) {
+        ctx.fillStyle = "#1d293d";
+        ctx.fillRect(0, y, 32, 7);
+        ctx.fillStyle = "#293b54";
+        ctx.fillRect(2, y, 12, 1);
+        ctx.fillRect(17, y, 13, 1);
+        ctx.fillStyle = "#0c111a";
+        ctx.fillRect(0, y + 7, 32, 1);
+      }
+      ctx.fillStyle = "#47a8b3";
+      ctx.fillRect(6, 11, 3, 1);
+      ctx.fillRect(23, 27, 2, 1);
+    });
+    createTileTexture(scene, "tile_memory", 32, 32, (ctx) => {
+      ctx.fillStyle = "#4f3a26";
+      ctx.fillRect(0, 0, 32, 32);
+      ctx.fillStyle = "#6c5134";
+      ctx.fillRect(0, 1, 32, 30);
+      ctx.fillStyle = "#e3b366";
+      ctx.fillRect(0, 0, 32, 2);
+      ctx.fillRect(0, 14, 32, 2);
+      for (let x = 4; x < 32; x += 8) {
+        ctx.fillRect(x, 6, 2, 2);
+        ctx.fillRect(x - 1, 7, 1, 1);
+        ctx.fillRect(x + 2, 7, 1, 1);
+        ctx.fillRect(x, 22, 2, 2);
+      }
+    });
+    createTileTexture(scene, "px_sea_ruin", 48, 40, (ctx) => {
+      ctx.fillStyle = "#3b2e2a";
+      ctx.fillRect(6, 8, 36, 32);
+      ctx.fillStyle = "#695244";
+      ctx.fillRect(8, 10, 32, 28);
+      ctx.fillStyle = "#997358";
+      ctx.fillRect(4, 6, 16, 6);
+      ctx.fillRect(28, 10, 16, 5);
+      ctx.fillStyle = "#2d6346";
+      ctx.fillRect(6, 22, 36, 6);
+      ctx.fillStyle = "#d4a672";
+      ctx.fillRect(8, 6, 10, 1);
+    });
+    createTileTexture(scene, "px_banyan_snag", 44, 48, (ctx) => {
+      ctx.fillStyle = "#3c291b";
+      ctx.fillRect(14, 4, 16, 44);
+      ctx.fillRect(6, 16, 10, 32);
+      ctx.fillRect(28, 12, 10, 36);
+      ctx.fillStyle = "#5c402b";
+      ctx.fillRect(16, 6, 10, 40);
+      ctx.fillStyle = "#3f7b39";
+      ctx.fillRect(10, 0, 24, 10);
+      ctx.fillStyle = "#6eb854";
+      ctx.fillRect(13, 2, 16, 5);
+    });
+  }
+  function drawGroundedArchitecture(g, p, waterY, worldBottomY) {
+    const x = Math.round(p.x);
+    const y = Math.round(p.y);
+    const w = Math.round(p.w);
+    const h = Math.round(p.h);
+    if (y + h < worldBottomY - 4) {
+      const colBottom = worldBottomY;
+      if (p.kind === "stone" || p.kind === "collapsible") {
+        const pierCount = w > 180 ? 3 : 2;
+        for (let i = 0; i < pierCount; i++) {
+          const px = pierCount === 2 ? i === 0 ? x + 10 : x + w - 24 : x + 12 + i * (w - 38) / 2;
+          g.fillStyle(5060395, 0.9);
+          g.fillRect(px, y + h, 14, colBottom - (y + h));
+          g.fillStyle(7886402, 0.65);
+          g.fillRect(px + 2, y + h, 4, colBottom - (y + h));
+          g.fillStyle(9200457, 0.95);
+          g.fillRect(px - 4, y + h, 22, 5);
+        }
+        if (w >= 90) {
+          g.lineStyle(3, 6046002, 0.78);
+          g.strokeRect(x + 12, y + h, w - 24, 10);
+        }
+      } else if (p.kind === "roof" || p.kind === "wood") {
+        const postLeft = x + 10;
+        const postRight = x + w - 15;
+        const dropH = Math.min(120, colBottom - (y + h));
+        g.fillStyle(4335127, 0.94);
+        g.fillRect(postLeft, y + h, 5, dropH);
+        g.fillRect(postRight, y + h, 5, dropH);
+        if (w >= 170) {
+          g.fillRect(x + Math.round(w * 0.5) - 2, y + h, 5, dropH);
+        }
+        g.lineStyle(2, 7028260, 0.9);
+        g.beginPath();
+        g.moveTo(postLeft + 3, y + h + 16);
+        g.lineTo(postLeft + 16, y + h);
+        g.moveTo(postRight + 2, y + h + 16);
+        g.lineTo(postRight - 11, y + h);
+        g.strokePath();
+      } else if (p.kind === "root") {
+        for (let rx = x + 18; rx < x + w - 14; rx += 56) {
+          const drop = Math.min(160, colBottom - (y + h));
+          g.fillStyle(3088664, 0.88);
+          g.fillRect(rx - 5, y + h, 10, drop);
+          g.fillStyle(5191977, 0.72);
+          g.fillRect(rx - 2, y + h, 4, drop);
+        }
+      } else if (p.kind === "salt") {
+        for (let rx = x + 16; rx < x + w - 16; rx += 64) {
+          const drop = Math.min(140, colBottom - (y + h));
+          g.fillStyle(11051197, 0.72);
+          g.fillRect(rx, y + h, 10, drop);
+          g.fillStyle(16052479, 0.65);
+          g.fillRect(rx + 2, y + h, 3, drop);
         }
       }
-      if (p.y < waterY && p.y + p.h > waterY) {
-        g.fillStyle(1325115, 0.38);
-        g.fillRect(p.x, waterY - 4, p.w, Math.min(26, p.y + p.h - waterY + 4));
+    }
+    if ((p.kind === "stone" || p.kind === "salt") && h >= 68 && w >= 88) {
+      const count = Math.max(1, Math.floor((w - 24) / 72));
+      const step = w / count;
+      for (let i = 0; i < count; i++) {
+        const ax = Math.round(x + step * (i + 0.5));
+        const ay = y + 26;
+        const archCol = p.kind === "salt" ? 6971781 : 1971475;
+        const trimCol = p.kind === "salt" ? 16184063 : 14067316;
+        g.fillStyle(archCol, 0.36);
+        g.fillRect(ax - 12, ay + 6, 24, Math.min(46, h - 34));
+        g.fillCircle(ax, ay + 6, 12);
+        g.lineStyle(1.5, trimCol, 0.48);
+        g.strokeCircle(ax, ay + 6, 12);
+      }
+    }
+    if (p.kind === "roof") {
+      g.fillStyle(14187598, 1);
+      g.fillRect(x - 5, y - 2, w + 10, 3);
+      g.fillStyle(5382420, 0.9);
+      g.fillRect(x - 3, y + h, w + 6, 3);
+    } else if (p.kind === "stone" || p.kind === "collapsible") {
+      g.fillStyle(p.kind === "collapsible" ? 15448454 : 14598294, 1);
+      g.fillRect(x - 2, y, w + 4, 3);
+      g.fillStyle(3810330, 0.72);
+      g.fillRect(x - 1, y + 3, w + 2, 2);
+    } else if (p.kind === "root") {
+      for (let rx = x + 8; rx < x + w - 8; rx += 18) {
+        g.fillStyle(5018694, 0.92);
+        g.fillRect(rx, y - 2, 9, 3);
+        if (rx % 36 === 8) {
+          g.lineStyle(1.5, 3892788, 0.78);
+          g.beginPath();
+          g.moveTo(rx + 4, y + h);
+          g.lineTo(rx + 3, y + h + 16 + rx % 18);
+          g.strokePath();
+        }
       }
     } else if (p.kind === "salt") {
-      if (p.h >= 60 && p.w >= 70) {
-        for (let rx = p.x + 18; rx < p.x + p.w - 14; rx += 46) {
-          g.fillStyle(13024984, 0.32);
-          g.fillRect(rx, p.y + 8, 8, p.h - 14);
-          g.fillStyle(16184063, 0.45);
-          g.fillRect(rx - 2, p.y + 6, 12, 4);
-        }
-      }
-    } else if (p.kind === "root") {
-      for (let rx = p.x + 14; rx < p.x + p.w - 10; rx += 32) {
-        const rootLen = 14 + rx * 13 % 28;
-        g.lineStyle(2, 3886379, 0.8);
-        g.beginPath();
-        g.moveTo(rx, p.y + p.h);
-        g.lineTo(rx + (rx % 5 - 2), p.y + p.h + rootLen);
-        g.strokePath();
-        g.fillStyle(5212744, 0.72);
-        g.fillRect(rx - 4, p.y - 2, 8, 3);
-      }
-    } else if (p.kind === "wood") {
-      if (p.h <= 32 && p.w >= 50) {
-        g.fillStyle(4663833, 0.88);
-        g.fillRect(p.x + 10, p.y + p.h, 5, 86);
-        g.fillRect(p.x + p.w - 15, p.y + p.h, 5, 86);
-        if (p.w > 180) {
-          g.fillRect(p.x + p.w * 0.5 - 2, p.y + p.h, 5, 86);
-        }
-      }
+      g.fillStyle(16777215, 0.92);
+      g.fillRect(x - 2, y, w + 4, 2);
     } else if (p.kind === "memory" || p.kind === "coral") {
-      const col = p.kind === "coral" ? 13079295 : 16042100;
-      g.lineStyle(1, col, 0.55);
-      for (let rx = p.x + 12; rx < p.x + p.w - 12; rx += 28) {
+      const accent = p.kind === "coral" ? 14265855 : 16769692;
+      g.fillStyle(accent, 0.9);
+      g.fillRect(x, y, w, 2);
+      g.lineStyle(1, accent, 0.45);
+      for (let rx = x + 10; rx < x + w - 10; rx += 24) {
         g.beginPath();
-        g.moveTo(rx, p.y + p.h);
-        g.lineTo(rx + 14, p.y + p.h + 10);
-        g.lineTo(rx + 28, p.y + p.h);
+        g.moveTo(rx, y + h);
+        g.lineTo(rx + 12, y + h + 8);
+        g.lineTo(rx + 24, y + h);
         g.strokePath();
       }
     }
+    if (y < waterY && y + h > waterY) {
+      g.fillStyle(1259579, 0.42);
+      g.fillRect(x, waterY - 4, w, Math.min(28, y + h - waterY + 4));
+    }
   }
-  function drawEnhancedWater(g, x1, x2, surfaceY, bottomY, bodyColor, crestColor, wavePhase, waveAmp = 2.5, reflectionColor = 16770232) {
-    const step = 16;
-    g.fillStyle(bodyColor, 0.48);
+  function drawIlaHomeInterior(g, baseX, floorY, timeAcc) {
+    g.fillStyle(3810332, 0.94);
+    g.fillRect(baseX, floorY - 76, 176, 76);
+    g.fillStyle(5190440, 0.9);
+    g.fillRect(baseX + 6, floorY - 70, 164, 66);
+    g.fillStyle(7225638, 1);
+    g.fillRect(baseX, floorY - 78, 8, 78);
+    g.fillRect(baseX + 168, floorY - 78, 8, 78);
+    g.fillRect(baseX, floorY - 74, 176, 6);
+    g.fillStyle(16106116, 0.65);
+    g.fillRect(baseX + 26, floorY - 56, 36, 28);
+    g.lineStyle(2, 6042398, 1);
+    g.strokeRect(baseX + 26, floorY - 56, 36, 28);
+    g.lineStyle(1, 6042398, 0.9);
+    g.beginPath();
+    g.moveTo(baseX + 44, floorY - 56);
+    g.lineTo(baseX + 44, floorY - 28);
+    g.moveTo(baseX + 26, floorY - 42);
+    g.lineTo(baseX + 62, floorY - 42);
+    g.strokePath();
+    g.fillStyle(8144936, 1);
+    g.fillRect(baseX + 20, floorY - 12, 46, 5);
+    g.fillRect(baseX + 22, floorY - 7, 3, 7);
+    g.fillRect(baseX + 61, floorY - 7, 3, 7);
+    g.fillStyle(14248760, 0.9);
+    ctxRectFill(g, baseX + 22, floorY - 15, 22, 4);
+    g.fillStyle(7356965, 1);
+    g.fillRect(baseX + 98, floorY - 22, 48, 5);
+    g.fillRect(baseX + 102, floorY - 17, 4, 17);
+    g.fillRect(baseX + 138, floorY - 17, 4, 17);
+    g.fillStyle(15916728, 1);
+    g.fillRect(baseX + 106, floorY - 25, 18, 3);
+    const flicker = Math.sin(timeAcc * 9) * 1.2;
+    g.fillStyle(16755530, 0.25);
+    g.fillCircle(baseX + 136, floorY - 26, 11 + flicker);
+    g.fillStyle(16770966, 1);
+    g.fillRect(baseX + 135, floorY - 28, 2, 4);
+    g.fillStyle(2036752, 0.42);
+    g.fillRect(baseX + 150, floorY - 52, 22, 52);
+    g.fillStyle(13142868, 0.9);
+    g.fillRect(baseX + 148, floorY - 54, 4, 54);
+  }
+  function ctxRectFill(g, x, y, w, h) {
+    g.fillRect(x, y, w, h);
+  }
+  function drawWaterWheel(g, cx, cy, radius, angle, reversed) {
+    g.lineStyle(3, 8145192, 1);
+    g.strokeCircle(cx, cy, radius);
+    g.lineStyle(1.5, reversed ? 10082792 : 14195548, 0.85);
+    g.strokeCircle(cx, cy, radius - 5);
+    for (let i = 0; i < 8; i++) {
+      const a = angle + i * Math.PI / 4;
+      const x2 = cx + Math.cos(a) * radius;
+      const y2 = cy + Math.sin(a) * radius;
+      g.lineStyle(2, 6502686, 1);
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(x2, y2);
+      g.strokePath();
+      g.fillStyle(12089931, 1);
+      g.fillRect(Math.round(x2 - 3), Math.round(y2 - 3), 6, 6);
+    }
+    g.fillStyle(14195548, 1);
+    g.fillCircle(cx, cy, 4);
+  }
+  function drawReflectiveWater(g, x1, x2, surfaceY, bottomY, bodyColor, crestColor, wavePhase, waveAmp = 2.4, options) {
+    const step = 14;
+    g.fillStyle(bodyColor, 0.52);
     g.beginPath();
     g.moveTo(x1, bottomY);
     for (let x = x1; x <= x2; x += step) {
@@ -4776,30 +5075,43 @@
     g.lineTo(x2, bottomY);
     g.closePath();
     g.fillPath();
-    if (bottomY - surfaceY > 36) {
-      g.fillStyle(331287, 0.25);
-      g.fillRect(x1, surfaceY + 28, x2 - x1, bottomY - (surfaceY + 28));
+    if (bottomY - surfaceY > 34) {
+      g.fillStyle(264980, 0.3);
+      g.fillRect(x1, surfaceY + 26, x2 - x1, bottomY - (surfaceY + 26));
     }
-    g.fillStyle(reflectionColor, 0.14);
-    for (let x = Math.floor(x1 / 48) * 48; x < x2; x += 48) {
-      const shimmer = Math.sin(wavePhase * 1.4 + x * 0.07) * 5;
-      g.fillRect(x + shimmer, surfaceY + 6, 18, 2);
-      g.fillRect(x - shimmer + 6, surfaceY + 13, 12, 1.5);
-    }
-    if (bottomY - surfaceY > 40) {
-      g.fillStyle(crestColor, 0.06);
-      for (let x = Math.floor(x1 / 96) * 96; x < x2; x += 96) {
-        const sway = Math.sin(wavePhase * 0.8 + x * 0.03) * 8;
-        g.beginPath();
-        g.moveTo(x + sway, surfaceY + 4);
-        g.lineTo(x + 18 + sway, surfaceY + 4);
-        g.lineTo(x + 34, bottomY);
-        g.lineTo(x + 8, bottomY);
-        g.closePath();
-        g.fillPath();
+    if (options?.reflectionTargets) {
+      for (const rt of options.reflectionTargets) {
+        if (rt.x + rt.w < x1 || rt.x > x2) continue;
+        for (let row = 0; row < 6; row++) {
+          const rx = rt.x + Math.sin(wavePhase * 1.7 + row * 1.1) * (2 + row * 0.7);
+          const rw = Math.max(4, rt.w - row * 2);
+          const ry = surfaceY + 5 + row * 5;
+          if (ry >= bottomY - 2) break;
+          g.fillStyle(rt.color, (rt.alpha ?? 0.22) * (1 - row / 7));
+          g.fillRect(rx, ry, rw, 2);
+        }
       }
     }
-    g.lineStyle(2, crestColor, 0.88);
+    if (options?.underwaterStars && (options.starIntensity ?? 1) > 0.05) {
+      const startCell = Math.floor(x1 / 38) * 38;
+      const inten = options.starIntensity ?? 1;
+      for (let sx = startCell; sx <= x2; sx += 38) {
+        const hash = Math.abs(Math.sin(sx * 12.9898) * 43758.5453);
+        const frac = hash - Math.floor(hash);
+        const sy = surfaceY + 12 + Math.floor(frac * Math.max(24, bottomY - surfaceY - 22));
+        const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(wavePhase * 0.8 + sx * 0.09));
+        g.fillStyle(14481151, twinkle * inten * 0.85);
+        g.fillRect(sx + Math.round(frac * 14), sy, frac > 0.72 ? 2 : 1, frac > 0.72 ? 2 : 1);
+      }
+    }
+    g.fillStyle(crestColor, 0.16);
+    for (let x = Math.floor(x1 / 46) * 46; x < x2; x += 46) {
+      const shimmer = Math.sin(wavePhase * 1.4 + x * 0.07) * 5;
+      const sx = Math.max(x1 + 2, x + shimmer);
+      const sw = Math.min(16, x2 - 2 - sx);
+      if (sw > 2) g.fillRect(sx, surfaceY + 5, sw, 1.5);
+    }
+    g.lineStyle(2, crestColor, 0.9);
     g.beginPath();
     for (let x = x1; x <= x2; x += step) {
       const wy = surfaceY + Math.sin(wavePhase + x * 0.025) * waveAmp;
@@ -5007,6 +5319,11 @@
       __publicField(this, "ropeRepaired", false);
       __publicField(this, "gateOpened", false);
       __publicField(this, "dialInspected", false);
+      __publicField(this, "deskInspected", false);
+      __publicField(this, "reliefInspected", false);
+      __publicField(this, "harborLockReleased", false);
+      __publicField(this, "waterWheelAngle", 0);
+      __publicField(this, "dynamicPropsGraphics");
       __publicField(this, "devakiSpokenMorning", false);
       __publicField(this, "devakiSpokenDeluge", false);
       __publicField(this, "revealTriggered", false);
@@ -5099,6 +5416,7 @@
       this.squashX = 1;
       this.squashY = 1;
       ensurePixelArtTextures(this);
+      ensureWorldTileTextures(this);
       this.createAnimations();
       this.buildBackgrounds();
       this.buildWorldGeometry();
@@ -5155,31 +5473,23 @@
     buildWorldGeometry() {
       this.climbGraphics = this.add.graphics().setDepth(6);
       this.repairedRopeVisual = this.add.graphics().setDepth(7);
+      this.dynamicPropsGraphics = this.add.graphics().setDepth(6.6);
       const supportGraphics = this.add.graphics().setDepth(4);
       for (const def of PLATFORMS) {
         let rect;
         if (def.kind === "stone" || def.kind === "collapsible") {
-          rect = this.add.tileSprite(def.x, def.y, def.w, def.h, "sandstone_tile").setOrigin(0, 0).setDepth(5);
-          rect.setTileScale(0.11, 0.11);
-          rect.setTint(def.kind === "collapsible" ? 14264450 : 13082496);
+          rect = this.add.tileSprite(def.x, def.y, def.w, def.h, "tile_stone").setOrigin(0, 0).setDepth(5);
+          rect.setTint(def.kind === "collapsible" ? 14464146 : 15257524);
         } else if (def.kind === "roof") {
-          rect = this.add.tileSprite(def.x, def.y, def.w, def.h, "sandstone_tile").setOrigin(0, 0).setDepth(5);
-          rect.setTileScale(0.08, 0.08);
-          rect.setTint(11029810);
-          supportGraphics.fillStyle(5386529, 0.85);
-          supportGraphics.fillRect(def.x + 8, def.y + def.h, 5, 76);
-          supportGraphics.fillRect(def.x + def.w - 13, def.y + def.h, 5, 76);
+          rect = this.add.tileSprite(def.x, def.y, def.w, def.h, "tile_terracotta").setOrigin(0, 0).setDepth(5);
+          rect.setTint(15914178);
         } else {
-          rect = this.add.tileSprite(def.x, def.y, def.w, def.h, "sandstone_tile").setOrigin(0, 0).setDepth(5);
-          rect.setTileScale(0.08, 0.08);
-          rect.setTint(8146994);
-          supportGraphics.fillStyle(4860956, 0.85);
-          supportGraphics.fillRect(def.x + 10, def.y + def.h, 4, 68);
-          supportGraphics.fillRect(def.x + def.w - 14, def.y + def.h, 4, 68);
+          rect = this.add.tileSprite(def.x, def.y, def.w, def.h, "tile_teak").setOrigin(0, 0).setDepth(5);
+          rect.setTint(15783612);
         }
         const trimColor = def.kind === "roof" ? 14912338 : def.kind === "wood" ? 12880726 : def.kind === "collapsible" ? 15250556 : 14924426;
         const trim = this.add.rectangle(def.x, def.y, def.w, 3, trimColor).setOrigin(0, 0).setDepth(6);
-        this.add.rectangle(def.x, def.y + 3, def.w, 2, 2496017, 0.65).setOrigin(0, 0).setDepth(6);
+        this.add.rectangle(def.x, def.y + 3, def.w, 2, 2496017, 0.55).setOrigin(0, 0).setDepth(6);
         this.platforms.push({
           def,
           rect,
@@ -5188,7 +5498,7 @@
           shaking: false,
           shakeTimer: 0
         });
-        drawPlatformArchitecture(supportGraphics, def, NORMAL_WATER_Y);
+        drawGroundedArchitecture(supportGraphics, def, NORMAL_WATER_Y, WORLD_HEIGHT);
       }
       const devMorning = this.npcs.get("devaki_morning_meet");
       if (devMorning) {
@@ -5433,11 +5743,14 @@
       this.ropeRepaired = fromSave && save ? save.ropeRepaired : false;
       this.gateOpened = fromSave && save ? save.gateOpened : false;
       this.dialInspected = fromSave && save ? save.dialInspected : false;
+      this.deskInspected = false;
+      this.reliefInspected = false;
+      this.harborLockReleased = Boolean(fromSave && save?.rescuedSurvivors?.includes("Vetravati Harbor Families"));
       this.devakiSpokenMorning = this.gateOpened || this.dialInspected;
       this.devakiSpokenDeluge = this.phase === "escaping" || this.phase === "open_ocean";
       this.revealTriggered = false;
       this.freeSailMode = false;
-      this.px = fromSave && save ? save.checkpointX : 110;
+      this.px = fromSave && save ? save.checkpointX : 86;
       this.py = fromSave && save ? save.checkpointY : 276;
       this.vx = 0;
       this.vy = 0;
@@ -5464,8 +5777,8 @@
       }
       const dev = this.npcs.get("devaki");
       if (dev) {
-        dev.x = isDeluge ? 3095 : 2290;
-        dev.y = isDeluge ? 274 : 266;
+        dev.x = isDeluge ? 3515 : 2290;
+        dev.y = isDeluge ? 254 : 266;
         dev.sprite.setPosition(dev.x, dev.y);
       }
       const devMorning = this.npcs.get("devaki_morning_meet");
@@ -5515,6 +5828,16 @@
       }
       const input = this.readInputs();
       if (input.pauseJust && !this.revealTriggered) {
+        if (this.dialogueActive) {
+          this.dialogueQueue = [];
+          this.dialogueActive = false;
+          this.deps.ui.hideDialogue();
+          this.deps.voice?.stop();
+          const cb = this.onDialogueDone;
+          this.onDialogueDone = null;
+          if (cb) cb();
+          return;
+        }
         this.setPaused(!this.isPaused);
         return;
       }
@@ -5536,7 +5859,7 @@
       this.updatePlayer(dt, input);
       this.updateBoatPhysics(dt, input);
       this.checkNarrativeBeats();
-      this.updateInteractables(input.interactJust);
+      this.updateInteractables(input.interactJust || input.lightJust);
       this.updateCamera(dt);
       this.updateAmbientEntities(dt);
       this.renderLayers();
@@ -5593,7 +5916,16 @@
     updateCollapsiblePlatforms(dt) {
       if (this.phase !== "deluge" && this.phase !== "escaping") return;
       for (const p of this.platforms) {
-        if (p.def.kind !== "collapsible" || p.collapsed) continue;
+        if (p.def.kind !== "collapsible") continue;
+        if (p.collapsed) {
+          if (p.rect.y < WORLD_HEIGHT + 20) {
+            p.rect.y += 48 * dt;
+            p.trim.y += 48 * dt;
+            p.rect.setAlpha(Math.max(0, p.rect.alpha - dt * 0.55));
+            p.trim.setAlpha(Math.max(0, p.trim.alpha - dt * 0.55));
+          }
+          continue;
+        }
         if (!p.shaking && p.def.collapseAtX && this.px >= p.def.collapseAtX - 30) {
           p.shaking = true;
           p.shakeTimer = 1.05;
@@ -5604,15 +5936,14 @@
         }
         if (p.shaking) {
           p.shakeTimer -= dt;
-          const jx = (Math.random() - 0.5) * 3;
-          p.rect.setPosition(p.def.x + jx, p.def.y);
-          p.trim.setPosition(p.def.x + jx, p.def.y);
+          const jx = (Math.random() - 0.5) * 3.5;
+          p.rect.setPosition(p.def.x + jx, p.def.y + 2);
+          p.trim.setPosition(p.def.x + jx, p.def.y + 2);
           if (p.shakeTimer <= 0) {
             p.collapsed = true;
             p.shaking = false;
-            p.rect.setVisible(false);
-            p.trim.setVisible(false);
-            this.spawnDebris(p.def.x + p.def.w * 0.5, p.def.y + 6, 14);
+            this.spawnDebris(p.def.x + p.def.w * 0.5, p.def.y + 8, 16);
+            this.spawnSplash(p.def.x + p.def.w * 0.5, this.globalWaterY, 10);
           }
         }
       }
@@ -6022,6 +6353,19 @@
           this.updateObjectiveText();
         };
       }
+      if (!action && !this.deskInspected && this.phase === "morning" && import_phaser.default.Math.Distance.Between(this.px, this.py, INTERACTABLES.surveyDesk.x, INTERACTABLES.surveyDesk.y) < 38) {
+        prompt = "[E] Inspect Father\u2019s Survey Table";
+        action = () => {
+          this.deskInspected = true;
+          this.deps.audio.playSfx("chime", 0.05, 0.5);
+          this.startDialogue([
+            {
+              speaker: "Ila",
+              text: "Brass plumb-line, oiled cedar resin, and tide marks from thirty monsoons ago. Father always said Vetravati\u2019s canals breathe if you listen to their stone arches."
+            }
+          ]);
+        };
+      }
       if (!action && !this.ropeRepaired && import_phaser.default.Math.Distance.Between(this.px, this.py, INTERACTABLES.ropeBollard.x, INTERACTABLES.ropeBollard.y) < 42) {
         prompt = "[E] Repair Mooring Rope";
         action = () => {
@@ -6038,7 +6382,7 @@
         };
       }
       if (!action && !this.gateOpened && import_phaser.default.Math.Distance.Between(this.px, this.py, INTERACTABLES.waterGate.x, INTERACTABLES.waterGate.y) < 52) {
-        prompt = "[E] Turn Copper Water Gate";
+        prompt = "[E] Drain Reservoir Sluice";
         action = () => {
           this.gateOpened = true;
           this.phase = "gate_opened";
@@ -6052,9 +6396,44 @@
             duration: 300,
             yoyo: true
           });
-          this.deps.ui.showToast("Reservoir water gate opened! Proceed east to the Celestial Dial.", 3.4);
+          this.deps.ui.showToast("Basin drained! Descend the eastern shaft [S] to examine what lies below, or check the Dial.", 3.8);
           this.updateObjectiveText();
           this.deps.onSaveProgress(this.getSaveSnapshot());
+        };
+      }
+      if (!action && this.gateOpened && !this.reliefInspected && this.phase !== "deluge" && this.phase !== "escaping" && import_phaser.default.Math.Distance.Between(this.px, this.py, INTERACTABLES.sunkenRelief.x, INTERACTABLES.sunkenRelief.y) < 56) {
+        prompt = "[E] Examine Ancient Sunken Relief";
+        action = () => {
+          this.reliefInspected = true;
+          this.targetSkyDarkness = 0.28;
+          this.deps.audio.playSfx("resonance", 0, 0.8);
+          if (!this.settings.reducedShake) {
+            this.cameras.main.shake(320, 4e-3);
+          }
+          this.startDialogue([
+            {
+              speaker: "Ila",
+              text: "Look at this carving... It shows Vetravati\u2019s potter arches already drowned beneath a starless ocean\u2014and the mason\u2019s seal predates our founder\u2019s kingdom by a thousand years."
+            },
+            {
+              speaker: "Ila",
+              text: "Why is the sky growing dim outside? I need to reach the Celestial Dial on the upper eastern terrace!"
+            }
+          ]);
+        };
+      }
+      if (!action && (this.phase === "deluge" || this.phase === "escaping") && !this.harborLockReleased && import_phaser.default.Math.Distance.Between(this.px, this.py, INTERACTABLES.harborLock.x, INTERACTABLES.harborLock.y) < 52) {
+        prompt = "[E / Strike] Pry Open Jammed Arcade Lock (Free Trapped Artisans)";
+        action = () => {
+          this.harborLockReleased = true;
+          this.deps.audio.playWeaponSfx("clash");
+          this.deps.audio.playSfx("gate", 0.06, 0.9);
+          this.spawnDebris(INTERACTABLES.harborLock.x, INTERACTABLES.harborLock.y - 12, 14);
+          if (!this.deps.save.rescuedSurvivors.includes("Vetravati Harbor Families")) {
+            this.deps.save.rescuedSurvivors.push("Vetravati Harbor Families");
+          }
+          this.deps.onSaveProgress(this.getSaveSnapshot());
+          this.deps.ui.showToast("Released the arcade lock! Maran & trapped neighbors reached the ferry boats.", 3.4);
         };
       }
       if (!action && !this.dialInspected && import_phaser.default.Math.Distance.Between(this.px, this.py, INTERACTABLES.celestialDial.x, INTERACTABLES.celestialDial.y) < 50) {
@@ -6116,8 +6495,8 @@
       }
       const dev = this.npcs.get("devaki");
       if (dev) {
-        dev.x = 3095;
-        dev.y = 274;
+        dev.x = 3515;
+        dev.y = 254;
         dev.sprite.setPosition(dev.x, dev.y).setFlipX(true);
       }
       this.deps.ui.showToast("The waters are rising! Escape east to the Ferry Terminal!", 4.2);
@@ -6218,6 +6597,39 @@
     }
     renderLayers() {
       const cam = this.cameras.main;
+      const isDeluge = this.phase === "deluge" || this.phase === "escaping" || this.phase === "open_ocean";
+      this.waterWheelAngle += (isDeluge ? -2.2 : -1.25) * 0.016;
+      this.dynamicPropsGraphics.clear();
+      drawIlaHomeInterior(this.dynamicPropsGraphics, 24, 276, this.timeAcc);
+      this.dynamicPropsGraphics.fillStyle(7028260, 1);
+      this.dynamicPropsGraphics.fillRect(632, 282, 20, 6);
+      this.dynamicPropsGraphics.fillStyle(11035708, 1);
+      const clayW = 7 + Math.sin(this.timeAcc * 10) * 1.2;
+      this.dynamicPropsGraphics.fillRect(Math.round(642 - clayW / 2), 273, Math.round(clayW), 9);
+      this.dynamicPropsGraphics.lineStyle(2, 7028515, 1);
+      this.dynamicPropsGraphics.strokeRect(1988, 244, 22, 34);
+      this.dynamicPropsGraphics.fillStyle(14248760, 0.9);
+      this.dynamicPropsGraphics.fillRect(1992, 250, 14, 18 + Math.round(Math.sin(this.timeAcc * 4) * 2));
+      drawWaterWheel(this.dynamicPropsGraphics, 2495, 316, 26, this.waterWheelAngle, true);
+      this.dynamicPropsGraphics.fillStyle(2634306, 1);
+      this.dynamicPropsGraphics.fillRect(2332, 404, 36, 48);
+      this.dynamicPropsGraphics.lineStyle(2, this.reliefInspected ? 16769692 : 8308948, 0.85);
+      this.dynamicPropsGraphics.strokeRect(2334, 406, 32, 44);
+      this.dynamicPropsGraphics.fillStyle(7653078, 0.72);
+      this.dynamicPropsGraphics.fillRect(2336, 434, 28, 12);
+      this.dynamicPropsGraphics.fillStyle(15254664, 0.85);
+      this.dynamicPropsGraphics.fillRect(2342, 416, 5, 20);
+      this.dynamicPropsGraphics.fillRect(2353, 420, 4, 16);
+      if (!this.harborLockReleased) {
+        this.dynamicPropsGraphics.fillStyle(9391659, 1);
+        this.dynamicPropsGraphics.fillRect(3318, 196, 14, 36);
+        this.dynamicPropsGraphics.fillStyle(16769162, 0.9);
+        this.dynamicPropsGraphics.fillRect(3316, 212, 18, 4);
+      }
+      this.dynamicPropsGraphics.fillStyle(9199927, 1);
+      this.dynamicPropsGraphics.fillRect(3532, isDeluge ? 210 : 226, 8, 44);
+      this.dynamicPropsGraphics.fillStyle(14198882, 1);
+      this.dynamicPropsGraphics.fillCircle(3536, isDeluge ? 228 : 238, 8);
       this.atmosGraphics.clear();
       if (this.skyDarkness > 0.01) {
         this.atmosGraphics.fillStyle(725028, this.skyDarkness * 0.84);
@@ -6236,7 +6648,6 @@
       const worldTint = import_phaser.default.Display.Color.GetColor(tintR, tintG, tintB);
       this.midBg.setTint(worldTint);
       this.waterGraphics.clear();
-      const isDeluge = this.phase === "deluge" || this.phase === "escaping" || this.phase === "open_ocean";
       const waterColor = isDeluge ? 1128012 : 1930626;
       const crestColor = isDeluge ? 7253700 : 9167074;
       if (isDeluge) {
@@ -6342,7 +6753,17 @@
       }
     }
     drawWaterSegment(x1, x2, surfaceY, bottomY, bodyColor, crestColor) {
-      drawEnhancedWater(this.waterGraphics, x1, x2, surfaceY, bottomY, bodyColor, crestColor, this.wavePhase, 2.5, 16770232);
+      const isDeluge = this.phase === "deluge" || this.phase === "escaping" || this.phase === "open_ocean";
+      drawReflectiveWater(this.waterGraphics, x1, x2, surfaceY, bottomY, bodyColor, crestColor, this.wavePhase, isDeluge ? 3 : 2.1, {
+        underwaterStars: isDeluge || this.targetSkyDarkness > 0.25,
+        starIntensity: isDeluge ? 1 : Math.min(1, this.skyDarkness * 2),
+        reflectionTargets: [
+          { x: 560, w: 120, color: 14916418, alpha: 0.16 },
+          { x: 1380, w: 180, color: 14248760, alpha: 0.16 },
+          { x: 2420, w: 150, color: 16769692, alpha: 0.18 },
+          { x: this.boatX - 24, w: 48, color: 16762478, alpha: 0.25 }
+        ]
+      });
     }
     spawnDust(x, y, count) {
       for (let i = 0; i < count; i++) {
@@ -6897,6 +7318,7 @@
         onFadeMusic: () => this.deps.audio.fadeMusicOut(2e3)
       });
       ensurePixelArtTextures(this);
+      ensureWorldTileTextures(this);
       this.ensureAnimations();
       this.buildVisualWorld(save);
       this.inputTracker.clearTransient();
@@ -6986,20 +7408,27 @@
       this.climbGraphics = this.add.graphics().setDepth(6);
       this.nodeGraphics = this.add.graphics().setDepth(7);
       for (const def of this.region.platforms) {
-        const rect = this.add.tileSprite(def.x, def.y, def.w, def.h, "sandstone_tile").setOrigin(0, 0).setDepth(5);
-        rect.setTileScale(0.11, 0.11);
-        const tintMap = {
-          stone: this.region.paletteTint,
-          wood: 9263930,
-          root: 6061128,
-          salt: 15130864,
-          coral: 10187471,
-          memory: 15055214
+        const texMap = {
+          stone: this.regionId === "abyssal_archive" ? "tile_abyss" : "tile_stone",
+          wood: "tile_teak",
+          root: "tile_root",
+          salt: this.regionId === "abyssal_archive" ? "tile_abyss" : "tile_salt",
+          coral: "tile_memory",
+          memory: "tile_memory"
         };
+        const tintMap = {
+          stone: this.regionId === "abyssal_archive" ? 13821168 : this.region.paletteTint,
+          wood: 15783612,
+          root: 15134940,
+          salt: 16052479,
+          coral: 12753141,
+          memory: 16770738
+        };
+        const rect = this.add.tileSprite(def.x, def.y, def.w, def.h, texMap[def.kind]).setOrigin(0, 0).setDepth(5);
         rect.setTint(tintMap[def.kind]);
         const trim = this.add.rectangle(def.x, def.y, def.w, 3, def.kind === "coral" ? 13674751 : def.kind === "memory" ? 16769692 : 14464134).setOrigin(0, 0).setDepth(6);
         const archDecor = this.add.graphics().setDepth(5.5);
-        drawPlatformArchitecture(archDecor, def, this.region.waterY);
+        drawGroundedArchitecture(archDecor, def, this.region.waterY, this.region.worldHeight);
         this.platforms.push({ def, rect, trim, archDecor });
       }
       for (const g of this.region.waterGates) {
@@ -7238,6 +7667,16 @@
       const input = this.inputTracker.poll(save.settings);
       this.previewActive = input.previewHeld;
       if (input.pauseJust && !this.quietFinaleActive) {
+        if (this.dialogueActive) {
+          this.dialogueQueue = [];
+          this.dialogueActive = false;
+          this.deps.ui.hideDialogue();
+          this.deps.voice?.stop();
+          const cb = this.onDialogueDone;
+          this.onDialogueDone = null;
+          if (cb) cb();
+          return;
+        }
         if (this.director.isRunning() && this.director.skip()) return;
         if (this.deps.ui.isSubModalOpen()) {
           this.deps.ui.closeAllSubModals();
@@ -8520,10 +8959,58 @@
           this.leafRadianceSprite.setAlpha(this.quietFinaleActive ? 0.95 : 0.25);
         }
       }
+      if (this.regionId === "sunken_observatory") {
+        const dir = this.realityState === "B" ? -1 : 1;
+        for (const [ax, ay, rad] of [[960, 142, 62], [1360, 148, 72]]) {
+          const a1 = this.timeAcc * 0.45 * dir;
+          const a2 = -this.timeAcc * 0.72 * dir;
+          this.nodeGraphics.lineStyle(2, this.realityState === "B" ? 16769692 : 8378591, 0.55);
+          this.nodeGraphics.strokeCircle(ax, ay, rad);
+          this.nodeGraphics.strokeCircle(ax, ay, rad * 0.68);
+          this.nodeGraphics.lineStyle(1.5, 15251563, 0.72);
+          this.nodeGraphics.beginPath();
+          this.nodeGraphics.moveTo(ax + Math.cos(a1) * rad, ay + Math.sin(a1) * rad);
+          this.nodeGraphics.lineTo(ax - Math.cos(a1) * rad, ay - Math.sin(a1) * rad);
+          this.nodeGraphics.moveTo(ax + Math.cos(a2) * rad * 0.68, ay + Math.sin(a2) * rad * 0.68);
+          this.nodeGraphics.lineTo(ax - Math.cos(a2) * rad * 0.68, ay - Math.sin(a2) * rad * 0.68);
+          this.nodeGraphics.strokePath();
+          this.nodeGraphics.fillStyle(16770728, 0.85);
+          this.nodeGraphics.fillCircle(ax, ay, 4);
+        }
+      } else if (this.regionId === "refuge") {
+        const smokeShift = Math.sin(this.timeAcc * 2.2) * 5;
+        this.nodeGraphics.fillStyle(15258814, 0.24);
+        for (let i = 0; i < 3; i++) {
+          const sy = 258 - (this.timeAcc * 14 + i * 11) % 34;
+          this.nodeGraphics.fillCircle(518 + smokeShift * (i * 0.4), sy, 3 + i);
+        }
+        if (save.rescuedSurvivors.includes("Vetravati Artisans")) {
+          const potW = 6 + Math.sin(this.timeAcc * 8) * 1;
+          this.nodeGraphics.fillStyle(13134654, 1);
+          this.nodeGraphics.fillRect(Math.round(502 - potW / 2), 278, Math.round(potW), 8);
+        }
+      } else if (this.regionId === "last_shore" && this.region.bossEncounter) {
+        const intactCount = Math.max(0, this.region.bossEncounter.sealsRequired - this.sealsReleased);
+        for (let i = 0; i < intactCount; i++) {
+          const tx = 1040 + i * 240;
+          const sway = Math.sin(this.timeAcc * 3 + i) * 6;
+          this.nodeGraphics.lineStyle(1.5, 14199039, 0.55);
+          this.nodeGraphics.beginPath();
+          this.nodeGraphics.moveTo(1220, 232);
+          this.nodeGraphics.lineTo(tx + sway, 175);
+          this.nodeGraphics.lineTo(tx, 265);
+          this.nodeGraphics.strokePath();
+        }
+      }
       this.waterGraphics.clear();
       const x1 = cam.scrollX - 16;
       const x2 = cam.scrollX + 656;
-      drawEnhancedWater(
+      const showUnderwaterStars = this.regionId === "sunken_observatory" || this.regionId === "salt_kingdom" || this.regionId === "abyssal_archive" || this.regionId === "last_shore";
+      const refTargets = [
+        { x: this.boatX - 24, w: 48, color: 16765572, alpha: 0.24 },
+        ...this.region.npcs.filter((n) => !n.requiresSurvivor || save.rescuedSurvivors.includes(n.requiresSurvivor)).map((n) => ({ x: n.x - 10, w: 20, color: 16770232, alpha: 0.16 }))
+      ];
+      drawReflectiveWater(
         this.waterGraphics,
         x1,
         x2,
@@ -8533,7 +9020,11 @@
         this.region.crestColor,
         this.timeAcc * 2.4,
         2.5,
-        this.region.crestColor
+        {
+          underwaterStars: showUnderwaterStars,
+          starIntensity: this.regionId === "last_shore" ? 1 : 0.72,
+          reflectionTargets: refTargets
+        }
       );
       for (const cur of this.region.currents) {
         if (cur.states && !cur.states.includes(this.realityState)) continue;
@@ -9252,6 +9743,7 @@
       const dest = REGIONS[this.targetRegion];
       const save = this.deps.getSave();
       ensurePixelArtTextures(this);
+      ensureWorldTileTextures(this);
       this.inputTracker.clearTransient();
       this.director = new CinematicDirector({
         onShowLetterbox: (active) => this.deps.ui.setLetterbox(active),
@@ -9342,6 +9834,16 @@
       save.playTimeSeconds += dt;
       const input = this.inputTracker.poll(save.settings);
       if (input.pauseJust) {
+        if (this.dialogueActive) {
+          this.dialogueQueue = [];
+          this.dialogueActive = false;
+          this.deps.ui.hideDialogue();
+          this.deps.voice.stop();
+          const cb = this.onDialogueDone;
+          this.onDialogueDone = null;
+          if (cb) cb();
+          return;
+        }
         if (this.director.isRunning() && this.director.skip()) return;
         this.setPaused(true);
         return;
@@ -9538,6 +10040,19 @@
             }
           }
         }
+        if (!action && this.anchored) {
+          prompt = "[E] Dive Beneath the Waves to Explore";
+          action = () => {
+            this.subMode = "dive";
+            this.activeDock = null;
+            this.px = this.boatX;
+            this.py = this.boatY + 18;
+            this.breath = 1;
+            this.deps.audio.setSubmerged(true);
+            this.deps.audio.playSfx("splash", 0.08, 0.8);
+            this.deps.ui.showToast("Exploring beneath the hull \u2014 swim back up [E] to reboard.", 2.4);
+          };
+        }
       }
       if (!prompt && this.hull < 65 && save.materials.timber > 0) {
         prompt = "[R] Patch Hull (+35% for 1 Timber)";
@@ -9611,6 +10126,22 @@
         action = () => {
           this.flippedSwitches.add(dock.switchId);
           this.deps.audio.playSfx("gate", 0.06, 0.85);
+          if (dock.switchId === "v2_root_gate") {
+            this.wandererSprite.x = dock.x + 115;
+            this.deps.audio.playSfx("rumble", 0.08, 0.75);
+            for (let i = 0; i < 16; i++) {
+              this.droplets.push({
+                x: dock.x + 95 + (Math.random() - 0.5) * 60,
+                y: this.voyage.waterY,
+                vx: (Math.random() - 0.5) * 90,
+                vy: -60 - Math.random() * 80,
+                life: 1,
+                color: 11072255,
+                size: 3
+              });
+            }
+            this.deps.ui.showToast("The Wanderer breaches behind the parted banyan roots!", 3.2);
+          }
           this.claimDockReward(dock, save);
         };
       } else if (Math.abs(this.px - this.boatX) < 52) {
@@ -9626,24 +10157,23 @@
     }
     updateDiveMode(dt, input, save) {
       const dock = this.activeDock;
-      if (!dock) {
-        this.subMode = "boat";
-        return;
-      }
-      const targetDepth = dock.diveDepthY ?? 320;
+      const anchorX = dock ? dock.x : this.boatX;
+      const minX = dock ? dock.x - 80 : this.boatX - 240;
+      const maxX = dock ? dock.x + 390 : this.boatX + 240;
+      const targetDepth = dock?.diveDepthY ?? 325;
       this.pvx = input.moveX * 92;
       this.pvy = input.moveY * 82;
-      this.px = import_phaser3.default.Math.Clamp(this.px + this.pvx * dt, dock.x - 80, dock.x + 390);
+      this.px = import_phaser3.default.Math.Clamp(this.px + this.pvx * dt, minX, maxX);
       this.py = import_phaser3.default.Math.Clamp(this.py + this.pvy * dt, this.voyage.waterY + 12, targetDepth + 20);
       this.facing = input.moveX !== 0 ? input.moveX : this.facing;
       this.ilaSprite.setPosition(Math.round(this.px), Math.round(this.py)).setFlipX(this.facing < 0);
       const hasAirVessel = save.equipment.includes("air_vessel");
       const drain = save.settings.extendedBreath ? 0.03 : hasAirVessel ? 0.04 : 0.07;
       this.breath = Math.max(0.05, this.breath - dt * drain);
-      const sluiceX = dock.x + 320;
+      const sluiceX = anchorX + 320;
       let prompt = null;
       let action = null;
-      if (dock.switchId && !this.flippedSwitches.has(dock.switchId) && Math.hypot(this.px - sluiceX, this.py - targetDepth) < 48) {
+      if (dock && dock.switchId && !this.flippedSwitches.has(dock.switchId) && Math.hypot(this.px - sluiceX, this.py - targetDepth) < 48) {
         prompt = `[E] ${dock.switchLabel ?? "Open Submerged Trench Sluice"}`;
         action = () => {
           this.flippedSwitches.add(dock.switchId);
@@ -9727,65 +10257,111 @@
       if (!this.isCalmFastMode) {
         if (this.voyage.hasMirrorGhost) {
           const gx = this.voyage.hasMirrorGhost.x;
-          this.worldGraphics.fillStyle(14471414, 0.26);
-          this.worldGraphics.fillRect(gx - 12, this.voyage.waterY + 12, 24, 64);
-          this.worldGraphics.fillTriangle(gx - 18, this.voyage.waterY + 76, gx, this.voyage.waterY + 108, gx + 18, this.voyage.waterY + 76);
+          this.worldGraphics.fillStyle(14471414, 0.28);
+          this.worldGraphics.fillRect(gx - 18, this.voyage.waterY + 10, 36, 56);
+          this.worldGraphics.fillRect(gx - 10, this.voyage.waterY + 66, 20, 22);
+          this.worldGraphics.fillTriangle(gx - 22, this.voyage.waterY + 86, gx, this.voyage.waterY + 122, gx + 22, this.voyage.waterY + 86);
+          this.worldGraphics.lineStyle(1, 15919871, 0.4);
+          this.worldGraphics.strokeRect(gx - 18, this.voyage.waterY + 10, 36, 56);
         }
         for (const cur of this.voyage.currents) {
           if (cur.clearedBySwitchId && this.flippedSwitches.has(cur.clearedBySwitchId)) continue;
           if (cur.states && !cur.states.includes(this.realityState)) continue;
-          this.worldGraphics.lineStyle(1.5, 7790832, 0.55);
+          this.worldGraphics.lineStyle(1.5, 7790832, 0.58);
           for (let i = 0; i < 6; i++) {
             const sx = cur.x + (i / 6 + this.timeAcc * 0.35) % 1 * cur.w;
             const sy = this.voyage.waterY + 16 + i % 3 * 14;
             this.worldGraphics.beginPath();
             this.worldGraphics.moveTo(sx, sy);
-            this.worldGraphics.lineTo(sx - 16, sy);
+            this.worldGraphics.lineTo(sx - 18, sy);
             this.worldGraphics.strokePath();
           }
         }
         for (const ob of this.voyage.obstacles) {
           if (this.clearedObstacles.has(ob.id)) continue;
           if (ob.clearedBySwitchId && this.flippedSwitches.has(ob.clearedBySwitchId)) continue;
+          const topY = this.voyage.waterY + ob.yOffset;
           if (ob.states && !ob.states.includes(this.realityState)) {
-            this.worldGraphics.lineStyle(1, 14268671, 0.25);
-            this.worldGraphics.strokeRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
+            this.worldGraphics.lineStyle(1, 14268671, 0.32);
+            this.worldGraphics.strokeRect(ob.x - ob.w * 0.5, topY, ob.w, ob.h);
             continue;
           }
-          const col = ob.kind === "banyan_root" ? 5191974 : ob.kind === "reef_gate" || ob.kind === "phase_spire" ? 8021398 : 7227180;
-          this.worldGraphics.fillStyle(col, 0.94);
-          this.worldGraphics.fillRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
-          this.worldGraphics.lineStyle(1.5, 14264432, 0.7);
-          this.worldGraphics.strokeRect(ob.x - ob.w * 0.5, this.voyage.waterY + ob.yOffset, ob.w, ob.h);
+          if (ob.kind === "banyan_root") {
+            this.worldGraphics.fillStyle(3810840, 1);
+            this.worldGraphics.fillRect(ob.x - ob.w * 0.42, topY, Math.round(ob.w * 0.84), 360 - topY);
+            this.worldGraphics.fillStyle(5717031, 1);
+            this.worldGraphics.fillRect(ob.x - ob.w * 0.3, topY + 2, Math.round(ob.w * 0.5), 360 - topY - 2);
+            this.worldGraphics.fillStyle(4028982, 0.92);
+            this.worldGraphics.fillCircle(ob.x, topY + 4, ob.w * 0.44);
+            this.worldGraphics.fillStyle(7058768, 0.8);
+            this.worldGraphics.fillCircle(ob.x - 4, topY + 1, ob.w * 0.28);
+          } else if (ob.kind === "reef_gate" || ob.kind === "phase_spire") {
+            this.worldGraphics.fillStyle(2634306, 0.96);
+            this.worldGraphics.fillRect(ob.x - ob.w * 0.5, topY, ob.w, 360 - topY);
+            this.worldGraphics.fillStyle(6115704, 0.92);
+            this.worldGraphics.fillRect(ob.x - ob.w * 0.44, topY + 4, Math.round(ob.w * 0.88), ob.h - 4);
+            this.worldGraphics.fillStyle(15254664, 0.85);
+            this.worldGraphics.fillRect(ob.x - ob.w * 0.52, topY - 2, Math.round(ob.w * 1.04), 4);
+            this.worldGraphics.lineStyle(1, 10285304, 0.48);
+            this.worldGraphics.strokeCircle(ob.x, topY + 18, 6);
+          } else {
+            this.worldGraphics.fillStyle(4992283, 0.96);
+            this.worldGraphics.fillRect(ob.x - ob.w * 0.5, topY + 4, ob.w, ob.h - 4);
+            this.worldGraphics.fillStyle(8145966, 1);
+            this.worldGraphics.fillRect(ob.x - ob.w * 0.45, topY + 6, ob.w * 0.9, 6);
+            this.worldGraphics.lineStyle(2.5, 7028258, 1);
+            this.worldGraphics.beginPath();
+            this.worldGraphics.moveTo(ob.x - 4, topY + 10);
+            this.worldGraphics.lineTo(ob.x + 12, topY - 14);
+            this.worldGraphics.strokePath();
+            this.worldGraphics.fillStyle(13195828, 0.86);
+            this.worldGraphics.fillTriangle(ob.x + 12, topY - 14, ob.x + 2, topY - 2, ob.x + 14, topY - 2);
+          }
         }
         for (const ev of this.voyage.discoveries) {
           if (ev.kind === "survivor_rescue") {
-            this.worldGraphics.fillStyle(7226409, 1);
-            this.worldGraphics.fillRect(ev.x - 24, this.voyage.waterY - 6, 48, 8);
-            this.worldGraphics.fillStyle(12087106, 0.9);
-            this.worldGraphics.fillRect(ev.x - 24, this.voyage.waterY - 8, 48, 2);
+            this.worldGraphics.fillStyle(5386526, 1);
+            this.worldGraphics.fillRect(ev.x - 28, this.voyage.waterY - 6, 56, 8);
+            this.worldGraphics.fillStyle(12087106, 0.95);
+            this.worldGraphics.fillRect(ev.x - 28, this.voyage.waterY - 8, 56, 2);
+            this.worldGraphics.fillRect(ev.x - 20, this.voyage.waterY - 34, 3, 28);
+            this.worldGraphics.fillStyle(16769172, 0.95);
+            this.worldGraphics.fillCircle(ev.x - 19, this.voyage.waterY - 34, 4);
           }
         }
         for (const d of this.voyage.docks) {
           if (d.kind === "salvage_platform" || d.kind === "emergency_lee") {
             this.worldGraphics.fillStyle(7030060, 1);
-            this.worldGraphics.fillRect(d.x - 30, this.voyage.waterY - 12, 195, 14);
-            this.worldGraphics.fillStyle(4664346, 1);
-            this.worldGraphics.fillRect(d.x - 20, this.voyage.waterY, 8, 95);
-            this.worldGraphics.fillRect(d.x + 145, this.voyage.waterY, 8, 95);
+            this.worldGraphics.fillRect(d.x - 32, this.voyage.waterY - 12, 200, 12);
+            this.worldGraphics.fillStyle(13143640, 0.9);
+            this.worldGraphics.fillRect(d.x - 32, this.voyage.waterY - 13, 200, 2);
+            this.worldGraphics.fillStyle(3810325, 1);
+            this.worldGraphics.fillRect(d.x - 22, this.voyage.waterY, 9, 130);
+            this.worldGraphics.fillRect(d.x + 64, this.voyage.waterY, 8, 130);
+            this.worldGraphics.fillRect(d.x + 148, this.voyage.waterY, 9, 130);
+            this.worldGraphics.fillRect(d.x - 20, this.voyage.waterY - 46, 3, 34);
+            this.worldGraphics.fillStyle(16763238, 0.95);
+            this.worldGraphics.fillCircle(d.x - 19, this.voyage.waterY - 46, 4);
           }
           if (d.kind === "dive_trench" && d.switchId && !this.flippedSwitches.has(d.switchId)) {
             const sx = d.x + 320;
             const sy = d.diveDepthY ?? 320;
-            this.worldGraphics.fillStyle(3820898, 1);
-            this.worldGraphics.fillRect(sx - 14, sy - 20, 28, 32);
+            this.worldGraphics.fillStyle(2635850, 1);
+            this.worldGraphics.fillRect(sx - 16, sy - 22, 32, 36);
+            this.worldGraphics.fillStyle(14198372, 0.9);
+            this.worldGraphics.fillRect(sx - 18, sy - 24, 36, 4);
             this.worldGraphics.lineStyle(2, 16769160, 0.95);
-            this.worldGraphics.strokeCircle(sx, sy - 6, 9);
+            this.worldGraphics.strokeCircle(sx, sy - 4, 9);
           }
         }
       }
+      const showSeaStars = this.targetRegion === "sunken_observatory" || this.targetRegion === "abyssal_archive" || this.targetRegion === "last_shore" || this.targetRegion === "salt_kingdom";
+      const refTargets = [
+        { x: this.boatX - 26, w: 52, color: 16765572, alpha: 0.25 },
+        ...this.voyage.docks.map((d) => ({ x: d.x - 20, w: 64, color: 16760422, alpha: 0.2 }))
+      ];
       this.waterGraphics.clear();
-      drawEnhancedWater(
+      drawReflectiveWater(
         this.waterGraphics,
         cam.scrollX - 16,
         cam.scrollX + 656,
@@ -9795,7 +10371,11 @@
         this.voyage.crestColor,
         this.timeAcc * (this.voyage.stormIntensity > 0.5 ? 3.5 : 2.3),
         this.voyage.baseWaveAmp,
-        this.voyage.crestColor
+        {
+          underwaterStars: showSeaStars,
+          starIntensity: this.targetRegion === "last_shore" ? 1 : 0.72,
+          reflectionTargets: refTargets
+        }
       );
       this.fxGraphics.clear();
       if (!this.isCalmFastMode) {

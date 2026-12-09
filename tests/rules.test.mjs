@@ -278,8 +278,8 @@ test('VoiceManager handles ducking, language URLs, non-repeat lines, and safe fa
     },
   });
   assert.ok(Object.keys(VOICE_SCRIPT).length >= 26);
-  assert.equal(BUNDLED_VOICE_FILES.size, 100);
-  assert.equal(Object.keys(TEXT_VOICE_FILE).length, 100);
+  assert.equal(BUNDLED_VOICE_FILES.size, 103);
+  assert.equal(Object.keys(TEXT_VOICE_FILE).length, 103);
   assert.equal(
     lookupVoiceFileByText('Let us chart a course east to The Canopy Sea!'),
     'vo_regionsdata_drowned_capital_dc_survey_node_1.mp3'

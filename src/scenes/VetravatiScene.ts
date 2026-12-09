@@ -18,7 +18,14 @@ import {
 import { setTouchGamepadMode } from '../platform';
 import { InputTracker, type PolledInput } from '../input';
 import { getDifficultyModifiers } from '../gameRules';
-import { drawEnhancedWater, drawPlatformArchitecture, ensurePixelArtTextures } from '../artRenderer';
+import { ensurePixelArtTextures } from '../artRenderer';
+import {
+  drawGroundedArchitecture,
+  drawIlaHomeInterior,
+  drawReflectiveWater,
+  drawWaterWheel,
+  ensureWorldTileTextures,
+} from '../worldArt';
 import type { VoiceManager } from '../voiceSystem';
 import { voicedLine } from '../voiceScript';
 import { REGION_NARRATIVE_TRIGGERS } from '../narrativeEvents';
@@ -121,6 +128,11 @@ export class VetravatiScene extends Phaser.Scene {
   private ropeRepaired = false;
   private gateOpened = false;
   private dialInspected = false;
+  private deskInspected = false;
+  private reliefInspected = false;
+  private harborLockReleased = false;
+  private waterWheelAngle = 0;
+  private dynamicPropsGraphics!: Phaser.GameObjects.Graphics;
   private devakiSpokenMorning = false;
   private devakiSpokenDeluge = false;
   private revealTriggered = false;
@@ -225,6 +237,7 @@ export class VetravatiScene extends Phaser.Scene {
     this.squashY = 1;
 
     ensurePixelArtTextures(this);
+    ensureWorldTileTextures(this);
     this.createAnimations();
     this.buildBackgrounds();
     this.buildWorldGeometry();
@@ -295,6 +308,7 @@ export class VetravatiScene extends Phaser.Scene {
   private buildWorldGeometry(): void {
     this.climbGraphics = this.add.graphics().setDepth(6);
     this.repairedRopeVisual = this.add.graphics().setDepth(7);
+    this.dynamicPropsGraphics = this.add.graphics().setDepth(6.6);
 
     const supportGraphics = this.add.graphics().setDepth(4);
 
@@ -302,32 +316,22 @@ export class VetravatiScene extends Phaser.Scene {
       let rect: Phaser.GameObjects.TileSprite | Phaser.GameObjects.Rectangle;
       if (def.kind === 'stone' || def.kind === 'collapsible') {
         rect = this.add
-          .tileSprite(def.x, def.y, def.w, def.h, 'sandstone_tile')
+          .tileSprite(def.x, def.y, def.w, def.h, 'tile_stone')
           .setOrigin(0, 0)
           .setDepth(5);
-        rect.setTileScale(0.11, 0.11);
-        rect.setTint(def.kind === 'collapsible' ? 0xd9a882 : 0xc79f80);
+        rect.setTint(def.kind === 'collapsible' ? 0xdcb492 : 0xe8cfb4);
       } else if (def.kind === 'roof') {
         rect = this.add
-          .tileSprite(def.x, def.y, def.w, def.h, 'sandstone_tile')
+          .tileSprite(def.x, def.y, def.w, def.h, 'tile_terracotta')
           .setOrigin(0, 0)
           .setDepth(5);
-        rect.setTileScale(0.08, 0.08);
-        rect.setTint(0xa84d32);
-        // Wooden support posts beneath elevated rooftops
-        supportGraphics.fillStyle(0x523121, 0.85);
-        supportGraphics.fillRect(def.x + 8, def.y + def.h, 5, 76);
-        supportGraphics.fillRect(def.x + def.w - 13, def.y + def.h, 5, 76);
+        rect.setTint(0xf2d4c2);
       } else {
         rect = this.add
-          .tileSprite(def.x, def.y, def.w, def.h, 'sandstone_tile')
+          .tileSprite(def.x, def.y, def.w, def.h, 'tile_teak')
           .setOrigin(0, 0)
           .setDepth(5);
-        rect.setTileScale(0.08, 0.08);
-        rect.setTint(0x7c5032);
-        supportGraphics.fillStyle(0x4a2c1c, 0.85);
-        supportGraphics.fillRect(def.x + 10, def.y + def.h, 4, 68);
-        supportGraphics.fillRect(def.x + def.w - 14, def.y + def.h, 4, 68);
+        rect.setTint(0xf0d6bc);
       }
 
       const trimColor =
@@ -338,7 +342,7 @@ export class VetravatiScene extends Phaser.Scene {
         .setDepth(6);
 
       // Crisp dark underside rim for readable ledges
-      this.add.rectangle(def.x, def.y + 3, def.w, 2, 0x261611, 0.65).setOrigin(0, 0).setDepth(6);
+      this.add.rectangle(def.x, def.y + 3, def.w, 2, 0x261611, 0.55).setOrigin(0, 0).setDepth(6);
 
       this.platforms.push({
         def,
@@ -349,7 +353,7 @@ export class VetravatiScene extends Phaser.Scene {
         shakeTimer: 0,
       });
 
-      drawPlatformArchitecture(supportGraphics, def, NORMAL_WATER_Y);
+      drawGroundedArchitecture(supportGraphics, def, NORMAL_WATER_Y, WORLD_HEIGHT);
     }
 
     const devMorning = this.npcs.get('devaki_morning_meet');
@@ -672,12 +676,15 @@ export class VetravatiScene extends Phaser.Scene {
     this.ropeRepaired = fromSave && save ? save.ropeRepaired : false;
     this.gateOpened = fromSave && save ? save.gateOpened : false;
     this.dialInspected = fromSave && save ? save.dialInspected : false;
+    this.deskInspected = false;
+    this.reliefInspected = false;
+    this.harborLockReleased = Boolean(fromSave && save?.rescuedSurvivors?.includes('Vetravati Harbor Families'));
     this.devakiSpokenMorning = this.gateOpened || this.dialInspected;
     this.devakiSpokenDeluge = this.phase === 'escaping' || this.phase === 'open_ocean';
     this.revealTriggered = false;
     this.freeSailMode = false;
 
-    this.px = fromSave && save ? save.checkpointX : 110;
+    this.px = fromSave && save ? save.checkpointX : 86;
     this.py = fromSave && save ? save.checkpointY : 276;
     this.vx = 0;
     this.vy = 0;
@@ -710,8 +717,8 @@ export class VetravatiScene extends Phaser.Scene {
     // Reset Devaki position
     const dev = this.npcs.get('devaki');
     if (dev) {
-      dev.x = isDeluge ? 3095 : 2290;
-      dev.y = isDeluge ? 274 : 266;
+      dev.x = isDeluge ? 3515 : 2290;
+      dev.y = isDeluge ? 254 : 266;
       dev.sprite.setPosition(dev.x, dev.y);
     }
 
@@ -771,6 +778,16 @@ export class VetravatiScene extends Phaser.Scene {
     const input = this.readInputs();
 
     if (input.pauseJust && !this.revealTriggered) {
+      if (this.dialogueActive) {
+        this.dialogueQueue = [];
+        this.dialogueActive = false;
+        this.deps.ui.hideDialogue();
+        this.deps.voice?.stop();
+        const cb = this.onDialogueDone;
+        this.onDialogueDone = null;
+        if (cb) cb();
+        return;
+      }
       this.setPaused(!this.isPaused);
       return;
     }
@@ -797,7 +814,7 @@ export class VetravatiScene extends Phaser.Scene {
     this.updatePlayer(dt, input);
     this.updateBoatPhysics(dt, input);
     this.checkNarrativeBeats();
-    this.updateInteractables(input.interactJust);
+    this.updateInteractables(input.interactJust || input.lightJust);
     this.updateCamera(dt);
     this.updateAmbientEntities(dt);
     this.renderLayers();
@@ -869,7 +886,17 @@ export class VetravatiScene extends Phaser.Scene {
   private updateCollapsiblePlatforms(dt: number): void {
     if (this.phase !== 'deluge' && this.phase !== 'escaping') return;
     for (const p of this.platforms) {
-      if (p.def.kind !== 'collapsible' || p.collapsed) continue;
+      if (p.def.kind !== 'collapsible') continue;
+      if (p.collapsed) {
+        // Visibly sink crumbling masonry into the rising flood rather than vanishing instantly
+        if (p.rect.y < WORLD_HEIGHT + 20) {
+          p.rect.y += 48 * dt;
+          p.trim.y += 48 * dt;
+          p.rect.setAlpha(Math.max(0, p.rect.alpha - dt * 0.55));
+          p.trim.setAlpha(Math.max(0, p.trim.alpha - dt * 0.55));
+        }
+        continue;
+      }
       if (!p.shaking && p.def.collapseAtX && this.px >= p.def.collapseAtX - 30) {
         p.shaking = true;
         p.shakeTimer = 1.05;
@@ -880,15 +907,14 @@ export class VetravatiScene extends Phaser.Scene {
       }
       if (p.shaking) {
         p.shakeTimer -= dt;
-        const jx = (Math.random() - 0.5) * 3;
-        p.rect.setPosition(p.def.x + jx, p.def.y);
-        p.trim.setPosition(p.def.x + jx, p.def.y);
+        const jx = (Math.random() - 0.5) * 3.5;
+        p.rect.setPosition(p.def.x + jx, p.def.y + 2);
+        p.trim.setPosition(p.def.x + jx, p.def.y + 2);
         if (p.shakeTimer <= 0) {
           p.collapsed = true;
           p.shaking = false;
-          p.rect.setVisible(false);
-          p.trim.setVisible(false);
-          this.spawnDebris(p.def.x + p.def.w * 0.5, p.def.y + 6, 14);
+          this.spawnDebris(p.def.x + p.def.w * 0.5, p.def.y + 8, 16);
+          this.spawnSplash(p.def.x + p.def.w * 0.5, this.globalWaterY, 10);
         }
       }
     }
@@ -1357,7 +1383,22 @@ export class VetravatiScene extends Phaser.Scene {
       };
     }
 
-    // 2. Rope bollard repair
+    // 2. Father's Survey Table inside Ila's home courtyard (establishes craft & motivation)
+    if (!action && !this.deskInspected && this.phase === 'morning' && Phaser.Math.Distance.Between(this.px, this.py, INTERACTABLES.surveyDesk.x, INTERACTABLES.surveyDesk.y) < 38) {
+      prompt = '[E] Inspect Father’s Survey Table';
+      action = () => {
+        this.deskInspected = true;
+        this.deps.audio.playSfx('chime', 0.05, 0.5);
+        this.startDialogue([
+          {
+            speaker: 'Ila',
+            text: 'Brass plumb-line, oiled cedar resin, and tide marks from thirty monsoons ago. Father always said Vetravati’s canals breathe if you listen to their stone arches.',
+          },
+        ]);
+      };
+    }
+
+    // 3. Rope bollard repair
     if (!action && !this.ropeRepaired && Phaser.Math.Distance.Between(this.px, this.py, INTERACTABLES.ropeBollard.x, INTERACTABLES.ropeBollard.y) < 42) {
       prompt = '[E] Repair Mooring Rope';
       action = () => {
@@ -1374,9 +1415,9 @@ export class VetravatiScene extends Phaser.Scene {
       };
     }
 
-    // 3. Water gate sluice wheel
+    // 3. Water gate sluice wheel — drains reservoir to expose the impossible sunken tablet below!
     if (!action && !this.gateOpened && Phaser.Math.Distance.Between(this.px, this.py, INTERACTABLES.waterGate.x, INTERACTABLES.waterGate.y) < 52) {
-      prompt = '[E] Turn Copper Water Gate';
+      prompt = '[E] Drain Reservoir Sluice';
       action = () => {
         this.gateOpened = true;
         this.phase = 'gate_opened';
@@ -1390,9 +1431,60 @@ export class VetravatiScene extends Phaser.Scene {
           duration: 300,
           yoyo: true,
         });
-        this.deps.ui.showToast('Reservoir water gate opened! Proceed east to the Celestial Dial.', 3.4);
+        this.deps.ui.showToast('Basin drained! Descend the eastern shaft [S] to examine what lies below, or check the Dial.', 3.8);
         this.updateObjectiveText();
         this.deps.onSaveProgress(this.getSaveSnapshot());
+      };
+    }
+
+    // 3b. Impossible Sunken Relief discovered inside drained reservoir chamber
+    if (
+      !action &&
+      this.gateOpened &&
+      !this.reliefInspected &&
+      this.phase !== 'deluge' &&
+      this.phase !== 'escaping' &&
+      Phaser.Math.Distance.Between(this.px, this.py, INTERACTABLES.sunkenRelief.x, INTERACTABLES.sunkenRelief.y) < 56
+    ) {
+      prompt = '[E] Examine Ancient Sunken Relief';
+      action = () => {
+        this.reliefInspected = true;
+        this.targetSkyDarkness = 0.28;
+        this.deps.audio.playSfx('resonance', 0, 0.8);
+        if (!this.settings.reducedShake) {
+          this.cameras.main.shake(320, 0.004);
+        }
+        this.startDialogue([
+          {
+            speaker: 'Ila',
+            text: 'Look at this carving... It shows Vetravati’s potter arches already drowned beneath a starless ocean—and the mason’s seal predates our founder’s kingdom by a thousand years.',
+          },
+          {
+            speaker: 'Ila',
+            text: 'Why is the sky growing dim outside? I need to reach the Celestial Dial on the upper eastern terrace!',
+          },
+        ]);
+      };
+    }
+
+    // 3c. Escape Rescue Choice: Jammed Harbor Arcade Lock during deluge
+    if (
+      !action &&
+      (this.phase === 'deluge' || this.phase === 'escaping') &&
+      !this.harborLockReleased &&
+      Phaser.Math.Distance.Between(this.px, this.py, INTERACTABLES.harborLock.x, INTERACTABLES.harborLock.y) < 52
+    ) {
+      prompt = '[E / Strike] Pry Open Jammed Arcade Lock (Free Trapped Artisans)';
+      action = () => {
+        this.harborLockReleased = true;
+        this.deps.audio.playWeaponSfx('clash');
+        this.deps.audio.playSfx('gate', 0.06, 0.9);
+        this.spawnDebris(INTERACTABLES.harborLock.x, INTERACTABLES.harborLock.y - 12, 14);
+        if (!this.deps.save.rescuedSurvivors.includes('Vetravati Harbor Families')) {
+          this.deps.save.rescuedSurvivors.push('Vetravati Harbor Families');
+        }
+        this.deps.onSaveProgress(this.getSaveSnapshot());
+        this.deps.ui.showToast('Released the arcade lock! Maran & trapped neighbors reached the ferry boats.', 3.4);
       };
     }
 
@@ -1459,11 +1551,11 @@ export class VetravatiScene extends Phaser.Scene {
       this.cameras.main.shake(900, 0.008);
     }
 
-    // Move Devaki onto the observatory terrace to guide Ila east
+    // Devaki braces at the Harbor Sea-Lock on harbor_quay to hold the escape channel open!
     const dev = this.npcs.get('devaki');
     if (dev) {
-      dev.x = 3095;
-      dev.y = 274;
+      dev.x = 3515;
+      dev.y = 254;
       dev.sprite.setPosition(dev.x, dev.y).setFlipX(true);
     }
 
@@ -1585,6 +1677,54 @@ export class VetravatiScene extends Phaser.Scene {
 
   private renderLayers(): void {
     const cam = this.cameras.main;
+    const isDeluge = this.phase === 'deluge' || this.phase === 'escaping' || this.phase === 'open_ocean';
+    this.waterWheelAngle += (isDeluge ? -2.2 : -1.25) * 0.016;
+
+    // 0. Dynamic Inhabited Architecture & Animated Workshop Props
+    this.dynamicPropsGraphics.clear();
+    drawIlaHomeInterior(this.dynamicPropsGraphics, 24, 276, this.timeAcc);
+
+    // Kashi's spinning Potter's Wheel (x = 642, y = 288)
+    this.dynamicPropsGraphics.fillStyle(0x6b3e24, 1);
+    this.dynamicPropsGraphics.fillRect(632, 282, 20, 6);
+    this.dynamicPropsGraphics.fillStyle(0xa8643c, 1);
+    const clayW = 7 + Math.sin(this.timeAcc * 10) * 1.2;
+    this.dynamicPropsGraphics.fillRect(Math.round(642 - clayW / 2), 273, Math.round(clayW), 9);
+
+    // Meera's Festival Saffron Loom (x = 1998, y = 278)
+    this.dynamicPropsGraphics.lineStyle(2, 0x6b3f23, 1);
+    this.dynamicPropsGraphics.strokeRect(1988, 244, 22, 34);
+    this.dynamicPropsGraphics.fillStyle(0xd96b38, 0.9);
+    this.dynamicPropsGraphics.fillRect(1992, 250, 14, 18 + Math.round(Math.sin(this.timeAcc * 4) * 2));
+
+    // Reversed Bronze Waterwheel at Stepped Reservoir (turns backward!)
+    drawWaterWheel(this.dynamicPropsGraphics, 2495, 316, 26, this.waterWheelAngle, true);
+
+    // Impossible Ancient Relief Tablet inside Reservoir Vault (exposed when drained!)
+    this.dynamicPropsGraphics.fillStyle(0x283242, 1);
+    this.dynamicPropsGraphics.fillRect(2332, 404, 36, 48);
+    this.dynamicPropsGraphics.lineStyle(2, this.reliefInspected ? 0xffe29c : 0x7ec8d4, 0.85);
+    this.dynamicPropsGraphics.strokeRect(2334, 406, 32, 44);
+    // Carved drowned spires & dark sun on tablet face
+    this.dynamicPropsGraphics.fillStyle(0x74c6d6, 0.72);
+    this.dynamicPropsGraphics.fillRect(2336, 434, 28, 12);
+    this.dynamicPropsGraphics.fillStyle(0xe8c488, 0.85);
+    this.dynamicPropsGraphics.fillRect(2342, 416, 5, 20);
+    this.dynamicPropsGraphics.fillRect(2353, 420, 4, 16);
+
+    // Jammed Harbor Arcade Lock during deluge (visual lock bar before pried open)
+    if (!this.harborLockReleased) {
+      this.dynamicPropsGraphics.fillStyle(0x8f4e2b, 1);
+      this.dynamicPropsGraphics.fillRect(3318, 196, 14, 36);
+      this.dynamicPropsGraphics.fillStyle(0xffe08a, 0.9);
+      this.dynamicPropsGraphics.fillRect(3316, 212, 18, 4);
+    }
+
+    // Bronze Sea-Lock Gate Devaki holds open at Harbor Quay
+    this.dynamicPropsGraphics.fillStyle(0x8c6137, 1);
+    this.dynamicPropsGraphics.fillRect(3532, isDeluge ? 210 : 226, 8, 44);
+    this.dynamicPropsGraphics.fillStyle(0xd8a862, 1);
+    this.dynamicPropsGraphics.fillCircle(3536, isDeluge ? 228 : 238, 8);
 
     // 1. Atmospheric sky darkening & disappearing stars
     this.atmosGraphics.clear();
@@ -1611,7 +1751,6 @@ export class VetravatiScene extends Phaser.Scene {
 
     // 2. Water volumes & animated surfaces
     this.waterGraphics.clear();
-    const isDeluge = this.phase === 'deluge' || this.phase === 'escaping' || this.phase === 'open_ocean';
     const waterColor = isDeluge ? 0x11364c : 0x1d7582;
     const crestColor = isDeluge ? 0x6eaec4 : 0x8be0e2;
 
@@ -1738,7 +1877,17 @@ export class VetravatiScene extends Phaser.Scene {
   }
 
   private drawWaterSegment(x1: number, x2: number, surfaceY: number, bottomY: number, bodyColor: number, crestColor: number): void {
-    drawEnhancedWater(this.waterGraphics, x1, x2, surfaceY, bottomY, bodyColor, crestColor, this.wavePhase, 2.5, 0xffe4b8);
+    const isDeluge = this.phase === 'deluge' || this.phase === 'escaping' || this.phase === 'open_ocean';
+    drawReflectiveWater(this.waterGraphics, x1, x2, surfaceY, bottomY, bodyColor, crestColor, this.wavePhase, isDeluge ? 3.0 : 2.1, {
+      underwaterStars: isDeluge || this.targetSkyDarkness > 0.25,
+      starIntensity: isDeluge ? 1 : Math.min(1, this.skyDarkness * 2),
+      reflectionTargets: [
+        { x: 560, w: 120, color: 0xe39b42, alpha: 0.16 },
+        { x: 1380, w: 180, color: 0xd96b38, alpha: 0.16 },
+        { x: 2420, w: 150, color: 0xffe29c, alpha: 0.18 },
+        { x: this.boatX - 24, w: 48, color: 0xffc66e, alpha: 0.25 },
+      ],
+    });
   }
 
   private spawnDust(x: number, y: number, count: number): void {
