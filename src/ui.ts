@@ -8,7 +8,9 @@ import type {
   RegionId,
   SaveData,
   SubtitleSize,
+  VoiceLanguage,
 } from './types';
+import { WEAPON_SPECS } from './weapons';
 import {
   ACTION_LABELS,
   DEFAULT_KEYBINDINGS,
@@ -67,6 +69,12 @@ export class UIController {
   private nhDesc = document.getElementById('nh-desc')!;
   private btnNhSail = document.getElementById('btn-nh-sail')!;
   private btnNhStay = document.getElementById('btn-nh-stay')!;
+  private letterboxTop = document.getElementById('letterbox-top')!;
+  private letterboxBottom = document.getElementById('letterbox-bottom')!;
+  private ambientCaption = document.getElementById('ambient-caption')!;
+  private ambSpeaker = document.getElementById('amb-speaker')!;
+  private ambText = document.getElementById('amb-text')!;
+  private ambientTimer = 0;
   private nextHorizonTarget: Exclude<RegionId, 'vetravati_opening'> | null = null;
   private hpMeter = document.getElementById('hp-meter')!;
   private hpFill = document.getElementById('hp-fill')!;
@@ -126,6 +134,8 @@ export class UIController {
   private optSubtitle = document.getElementById('opt-subtitle') as HTMLSelectElement;
   private optMusic = document.getElementById('opt-music') as HTMLInputElement;
   private optSfx = document.getElementById('opt-sfx') as HTMLInputElement;
+  private optVoice = document.getElementById('opt-voice') as HTMLInputElement;
+  private optVoiceLang = document.getElementById('opt-voice-lang') as HTMLSelectElement;
   private optShake = document.getElementById('opt-shake') as HTMLInputElement;
   private optFlash = document.getElementById('opt-flash') as HTMLInputElement;
   private optBreath = document.getElementById('opt-breath') as HTMLInputElement;
@@ -227,6 +237,8 @@ export class UIController {
         subtitleSize: this.optSubtitle.value as SubtitleSize,
         musicVolume: Number(this.optMusic.value) / 100,
         sfxVolume: Number(this.optSfx.value) / 100,
+        voiceVolume: Number(this.optVoice.value) / 100,
+        voiceLanguage: (this.optVoiceLang.value as VoiceLanguage) || 'en',
         reducedShake: this.optShake.checked,
         reducedFlash: this.optFlash.checked,
         extendedBreath: this.optBreath.checked,
@@ -243,6 +255,8 @@ export class UIController {
     this.optSubtitle.addEventListener('change', emitSettings);
     this.optMusic.addEventListener('input', emitSettings);
     this.optSfx.addEventListener('input', emitSettings);
+    this.optVoice.addEventListener('input', emitSettings);
+    this.optVoiceLang.addEventListener('change', emitSettings);
     this.optShake.addEventListener('change', emitSettings);
     this.optFlash.addEventListener('change', emitSettings);
     this.optBreath.addEventListener('change', emitSettings);
@@ -356,6 +370,8 @@ export class UIController {
     this.optSubtitle.value = this.settings.subtitleSize;
     this.optMusic.value = String(Math.round(this.settings.musicVolume * 100));
     this.optSfx.value = String(Math.round(this.settings.sfxVolume * 100));
+    this.optVoice.value = String(Math.round((this.settings.voiceVolume ?? 0.85) * 100));
+    this.optVoiceLang.value = this.settings.voiceLanguage || 'en';
     this.optShake.checked = this.settings.reducedShake;
     this.optFlash.checked = this.settings.reducedFlash;
     this.optBreath.checked = this.settings.extendedBreath;
@@ -453,8 +469,22 @@ export class UIController {
       this.hideTitleReveal(false);
       this.showInteractPrompt(null);
       this.showNextHorizonPrompt(null);
+      this.setLetterbox(false);
+      this.ambientCaption.classList.add('hidden');
       this.menuFocusIdx = 0;
     }
+  }
+
+  public setLetterbox(active: boolean): void {
+    this.letterboxTop.classList.toggle('active', active);
+    this.letterboxBottom.classList.toggle('active', active);
+  }
+
+  public showAmbientCaption(speaker: string, text: string, durationSec = 4.6): void {
+    this.ambSpeaker.textContent = speaker;
+    this.ambText.textContent = text;
+    this.ambientCaption.classList.remove('hidden');
+    this.ambientTimer = durationSec;
   }
 
   public showNextHorizonPrompt(regionId: Exclude<RegionId, 'vetravati_opening'> | null): void {
@@ -541,6 +571,13 @@ export class UIController {
         this.toastBanner.classList.remove('visible');
       }
     }
+
+    if (this.ambientTimer > 0) {
+      this.ambientTimer -= dt;
+      if (this.ambientTimer <= 0) {
+        this.ambientCaption.classList.add('hidden');
+      }
+    }
   }
 
   public showInteractPrompt(text: string | null): void {
@@ -553,9 +590,10 @@ export class UIController {
   }
 
   public showDialogue(line: DialogueLine): void {
-    this.dialogueSpeaker.textContent = line.speaker;
+    this.dialogueSpeaker.textContent = line.emotion ? `${line.speaker}  ·  ${line.emotion}` : line.speaker;
     this.dialogueText.textContent = line.text;
     this.dialogueBox.classList.remove('hidden');
+    this.ambientCaption.classList.add('hidden');
     this.showInteractPrompt(null);
   }
 
@@ -830,6 +868,11 @@ export class UIController {
         <span class="mat-pill">FIBRE: ${m.fibre}</span>
         <span class="mat-pill">METAL: ${m.metal}</span>
         <span class="mat-pill">RESIN: ${m.resin}</span>
+      </div>
+
+      <div class="section-hdr">Active Weapon: ${WEAPON_SPECS[save.activeWeapon || 'boatwright'].name}</div>
+      <div class="journal-entry">
+        <div class="journal-entry-body">${WEAPON_SPECS[save.activeWeapon || 'boatwright'].description}</div>
       </div>
 
       <div class="section-hdr">Equipment Unlocked</div>

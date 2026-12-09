@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import {
   canAffordCost,
   createDefaultSave,
+  evaluateParryWindow,
+  getBestWeaponTier,
   getDifficultyModifiers,
   getNextRealityState,
   getTideState,
   hydrateSaveData,
   isEndingBEligible,
   parseAndVerifyEnvelope,
+  pointToSegmentDistance,
   serializeWithChecksum,
   validateResonanceShift,
 } from './.compiled/gameRules.mjs';
@@ -20,6 +23,17 @@ import {
   SIDE_QUESTS,
   WORLD_CHART_ORDER,
 } from './.compiled/regionsData.mjs';
+import { VOYAGES } from './.compiled/voyageData.mjs';
+import {
+  WEAPON_SPECS,
+  computeAttachedWeaponPose,
+  createCombatMotionState,
+  getActiveWeaponSegment,
+} from './.compiled/weapons.mjs';
+import { isAttackBlockedByArmor, stepCreatureBehavior } from './.compiled/encounters.mjs';
+import { VoiceManager } from './.compiled/voiceSystem.mjs';
+import { VOICE_SCRIPT } from './.compiled/voiceScript.mjs';
+import { CinematicDirector } from './.compiled/cinematics.mjs';
 
 test('Tide cycle progresses deterministically through all four phases', () => {
   assert.equal(getTideState(0, 12).phase, 'low');
@@ -116,4 +130,184 @@ test('All regions, boat docks, hints, and quests pass structural integrity check
     );
     assert.equal(overlapping, false, `Boat dock in ${id} overlaps solid platform`);
   }
+});
+
+test('Legacy save hydration migrates cleanly to schema v4 overhaul fields', () => {
+  const migrated = hydrateSaveData({
+    schemaVersion: 2,
+    equipment: ['rope_spool', 'short_spear', 'tethered_spear'],
+    completedRegions: ['drowned_capital'],
+  });
+  assert.equal(migrated.schemaVersion, 4);
+  assert.equal(migrated.activeWeapon, 'tethered');
+  assert.deepEqual(migrated.completedVoyages, []);
+  assert.deepEqual(migrated.collectedVoyageRewards, []);
+  assert.equal(migrated.settings.voiceLanguage, 'en');
+  assert.equal(migrated.settings.voiceVolume, 0.85);
+});
+
+test('Physical spear rig attaches cleanly across movement states and segment collision', () => {
+  const combat = createCombatMotionState();
+  const climbPose = computeAttachedWeaponPose(200, 260, 1, 'climb', 0, 0, combat);
+  assert.equal(climbPose.sheathed, true);
+
+  combat.phase = 'active';
+  combat.attackKind = 'thrust';
+  const activePose = computeAttachedWeaponPose(200, 260, 1, 'ground', 0, 0, combat);
+  const seg = getActiveWeaponSegment(activePose, WEAPON_SPECS.boatwright);
+  assert.ok(seg.bx > seg.ax);
+  assert.ok(pointToSegmentDistance(seg.bx - 2, seg.by, seg.ax, seg.ay, seg.bx, seg.by) < 3);
+  assert.ok(pointToSegmentDistance(200, 100, seg.ax, seg.ay, seg.bx, seg.by) > 50);
+
+  assert.equal(evaluateParryWindow(0.12, false), 'parry');
+  assert.equal(evaluateParryWindow(0.28, false), 'block');
+  assert.equal(evaluateParryWindow(0.28, true), 'parry');
+  assert.equal(getBestWeaponTier(['short_spear', 'resonant_spearhead']), 'resonant');
+});
+
+test('Authored ocean voyages 1-6 define distinct routes, obstacles, docks, and non-overlapping boundaries', () => {
+  const keys = ['drowned_capital', 'canopy_sea', 'sunken_observatory', 'salt_kingdom', 'abyssal_archive', 'last_shore'];
+  for (const id of keys) {
+    const v = VOYAGES[id];
+    assert.ok(v, `Missing voyage ${id}`);
+    assert.ok(v.worldWidth >= 2800, `${id} voyage too short: ${v.worldWidth}`);
+    assert.ok(v.arrivalX < v.worldWidth);
+    assert.ok(v.docks.length + v.discoveries.length >= 2);
+  }
+  assert.equal(VOYAGES.salt_kingdom.allowResonance, true);
+  assert.ok(VOYAGES.sunken_observatory.waveCrests.length >= 2);
+});
+
+test('Distinct enemy AI behaviors respond to flares, Resonance anchors, currents, and frontal armor', () => {
+  const stalker = {
+    def: { id: 's1', kind: 'reef_stalker', x: 500, y: 300, patrolMinX: 300, patrolMaxX: 700, hp: 3 },
+    x: 500,
+    y: 300,
+    vx: 0,
+    vy: 0,
+    hp: 3,
+    maxHp: 3,
+    alive: true,
+    stunTimer: 0,
+    attackTimer: 1,
+    telegraphTimer: 0,
+    recoveryTimer: 0,
+    exposedTimer: 0,
+    retreatTimer: 0,
+    phase: 0,
+  };
+  stepCreatureBehavior(stalker, {
+    dt: 0.05,
+    px: 460,
+    py: 318,
+    playerMode: 'swim',
+    lanternFlaring: true,
+    flareRadius: 120,
+    realityState: 'A',
+    anchors: [],
+    currents: [],
+    telegraphBonusSeconds: 0,
+  });
+  assert.ok(stalker.retreatTimer > 2);
+
+  const echoEater = {
+    def: { id: 'e1', kind: 'echo_eater', x: 500, y: 240, patrolMinX: 300, patrolMaxX: 700, hp: 3 },
+    x: 500,
+    y: 240,
+    vx: 0,
+    vy: 0,
+    hp: 3,
+    maxHp: 3,
+    alive: true,
+    stunTimer: 0,
+    attackTimer: 1,
+    telegraphTimer: 0,
+    recoveryTimer: 0,
+    exposedTimer: 0,
+    retreatTimer: 0,
+    phase: 0,
+  };
+  stepCreatureBehavior(echoEater, {
+    dt: 0.1,
+    px: 320,
+    py: 260,
+    playerMode: 'ground',
+    lanternFlaring: false,
+    flareRadius: 120,
+    realityState: 'B',
+    anchors: [{ x: 640, y: 260 }],
+    currents: [],
+    telegraphBonusSeconds: 0,
+  });
+  assert.ok(echoEater.x > 500, 'Echo Eater should shift toward active State B anchor');
+
+  const sentinel = {
+    def: { id: 'sh1', kind: 'shell_sentinel', x: 500, y: 260, patrolMinX: 400, patrolMaxX: 600, hp: 4 },
+    x: 500,
+    y: 260,
+    vx: -40,
+    vy: 0,
+    hp: 4,
+    maxHp: 4,
+    alive: true,
+    stunTimer: 0,
+    attackTimer: 1,
+    telegraphTimer: 0,
+    recoveryTimer: 0,
+    exposedTimer: 0,
+    retreatTimer: 0,
+    phase: 0,
+  };
+  assert.equal(isAttackBlockedByArmor(sentinel, 1, false, false, 'A'), true);
+  assert.equal(isAttackBlockedByArmor(sentinel, -1, false, false, 'A'), false);
+  sentinel.exposedTimer = 1.0;
+  assert.equal(isAttackBlockedByArmor(sentinel, 1, false, false, 'A'), false);
+});
+
+test('VoiceManager handles ducking, language URLs, non-repeat lines, and safe fallback', () => {
+  let ducked = false;
+  const vm = new VoiceManager(createDefaultSave(1).settings, {
+    onMusicDuck: (d) => {
+      ducked = d;
+    },
+  });
+  assert.ok(Object.keys(VOICE_SCRIPT).length >= 20);
+  const line = { id: 'vo_op_devaki_welcome', speaker: 'Devaki', text: 'Test', allowRepeat: false };
+  assert.equal(vm.getAssetUrl(line, 'en'), 'assets/voice/en/vo_op_devaki_welcome.wav');
+  assert.equal(vm.getAssetUrl(line, 'te'), 'assets/voice/te/vo_op_devaki_welcome.wav');
+  vm.playLine(line);
+  assert.equal(ducked, true);
+  assert.equal(vm.hasPlayed('vo_op_devaki_welcome'), true);
+  assert.equal(vm.playLine(line), false);
+  vm.stop();
+  assert.equal(ducked, false);
+});
+
+test('CinematicDirector sequences beats, supports skipping, and cleans up letterbox', () => {
+  let letterbox = false;
+  let completed = false;
+  const dir = new CinematicDirector({
+    onShowLetterbox: (v) => {
+      letterbox = v;
+    },
+  });
+  dir.start(
+    {
+      id: 'test_seq',
+      skippable: true,
+      lockPlayerInput: true,
+      beats: [
+        { durationSec: 2, letterbox: true },
+        { durationSec: 1, letterbox: false },
+      ],
+    },
+    () => {
+      completed = true;
+    }
+  );
+  assert.equal(dir.isRunning(), true);
+  assert.equal(letterbox, true);
+  assert.equal(dir.skip(), true);
+  assert.equal(completed, true);
+  assert.equal(letterbox, false);
 });

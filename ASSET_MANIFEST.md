@@ -24,11 +24,12 @@ All character sprites, creature sprites, props, and parallax region backgrounds 
 - `assets/backgrounds/vetravati_sky.png`, `vetravati_mid.png`, `canopy_sea.png`, `sunken_observatory.png`, `salt_kingdom.png`, `abyssal_archive.png`, `last_shore.png` (2048x1024), `sandstone_tile.png` (1024x1024)
 - Runtime pixel-art sprites & architectural details generated locally in `src/artRenderer.ts` (`px_wanderer`, `px_lantern_jelly`, `px_drift_fish`, `px_seal_pedestal`, `px_tanpura`, `px_nav_mark`, `px_relay_core`, `px_salvage_crate`, `px_spear`, `px_diya`, `px_pot`, `px_leaf_radiance`).
 
-## Audio (`assets/audio/`)
+## Audio (`assets/audio/` & `assets/voice/`)
 
 Original music tracks and synthesized sound effects stored locally:
-- Music: `vetravati_morning.mp3`, `pralaya_deluge.mp3`, `ocean_voyage.mp3`, `sanctuary_leaf.mp3`
-- SFX: `sfx_step.wav`, `sfx_jump.wav`, `sfx_land.wav`, `sfx_splash.wav`, `sfx_bubble.wav`, `sfx_rope.wav`, `sfx_gate.wav`, `sfx_chime.wav`, `sfx_rumble.wav`, `sfx_resonance.wav`, `sfx_spear.wav`, `sfx_flare.wav`, `sfx_hurt.wav`
+- Music: `vetravati_morning.mp3`, `pralaya_deluge.mp3`, `ocean_voyage.mp3`, `sanctuary_leaf.mp3` (paired with adaptive WebAudio tanpura drone, storm wind/swell layers, submerged attenuation, and dialogue ducking in `src/audio.ts`).
+- SFX: `sfx_step.wav`, `sfx_jump.wav`, `sfx_land.wav`, `sfx_splash.wav`, `sfx_bubble.wav`, `sfx_rope.wav`, `sfx_gate.wav`, `sfx_chime.wav`, `sfx_rumble.wav`, `sfx_resonance.wav`, `sfx_spear.wav`, `sfx_flare.wav`, `sfx_hurt.wav`, plus layered weapon/parry audio synthesis in `src/audio.ts`.
+- Character Voice Acting (`assets/voice/<lang>/`): Playback architecture (`src/voiceSystem.ts`) and 26-line master casting script (`src/voiceScript.ts`, documented in `VOICE_CASTING_SCRIPT.md`) are implemented for `en` (default), `hi`, and `te`; final human studio `.wav` recordings remain an outstanding production asset and safely fall back to synchronized subtitles.
 
 ## Cultural Review Note
 

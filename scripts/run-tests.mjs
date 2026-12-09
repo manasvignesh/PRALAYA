@@ -9,7 +9,16 @@ fs.mkdirSync(outDir, { recursive: true });
 const isWin = process.platform === 'win32';
 const npxCmd = isWin ? 'npx.cmd' : 'npx';
 
-for (const mod of ['gameRules', 'regionsData']) {
+for (const mod of [
+  'gameRules',
+  'regionsData',
+  'voyageData',
+  'weapons',
+  'encounters',
+  'voiceSystem',
+  'voiceScript',
+  'cinematics',
+]) {
   execFileSync(
     npxCmd,
     [
