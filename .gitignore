@@ -1,0 +1,4 @@
+node_modules/
+tests/.compiled/
+.DS_Store
+Thumbs.db

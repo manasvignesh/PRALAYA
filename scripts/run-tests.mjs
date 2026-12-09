@@ -1,0 +1,35 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = process.cwd();
+const outDir = path.join(root, 'tests', '.compiled');
+fs.mkdirSync(outDir, { recursive: true });
+
+const isWin = process.platform === 'win32';
+const npxCmd = isWin ? 'npx.cmd' : 'npx';
+
+for (const mod of ['gameRules', 'regionsData']) {
+  execFileSync(
+    npxCmd,
+    [
+      '--no-install',
+      'esbuild',
+      `src/${mod}.ts`,
+      '--bundle',
+      '--format=esm',
+      '--target=es2022',
+      `--outfile=tests/.compiled/${mod}.mjs`,
+    ],
+    { cwd: root, stdio: 'inherit', shell: isWin }
+  );
+}
+
+try {
+  execFileSync(process.execPath, ['--test', 'tests/rules.test.mjs'], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+} finally {
+  fs.rmSync(outDir, { recursive: true, force: true });
+}

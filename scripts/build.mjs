@@ -1,0 +1,31 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const root = process.cwd();
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pralaya-build-'));
+const shimPath = path.join(tmpDir, 'phaser-global-shim.cjs');
+fs.writeFileSync(shimPath, 'module.exports = globalThis.Phaser;\n', 'utf8');
+
+try {
+  const isWin = process.platform === 'win32';
+  const npxCmd = isWin ? 'npx.cmd' : 'npx';
+  execFileSync(
+    npxCmd,
+    [
+      '--no-install',
+      'esbuild',
+      'src/main.ts',
+      '--bundle',
+      '--format=iife',
+      '--target=es2020',
+      '--outfile=dist/bundle.js',
+      `--alias:phaser=${shimPath}`,
+    ],
+    { cwd: root, stdio: 'inherit', shell: isWin }
+  );
+  console.log('Built dist/bundle.js successfully.');
+} finally {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+}

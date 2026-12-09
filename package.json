@@ -1,0 +1,12 @@
+{
+  "name": "pralaya-the-world-that-ended",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PRALAYA — The World That Ended: 2D pixel-art action-adventure inspired by the vision of Sage Markandeya.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/run-tests.mjs",
+    "serve": "node scripts/serve.mjs"
+  }
+}
